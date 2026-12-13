@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { CheckCircle2, AlertTriangle, Info, Sun, Moon } from 'lucide-react'
 import { temaInicial, aplicarTema, alternarTema } from './tema'
+import { CircuitoFundo, GraficoFundo, OndasFundo } from './art'
 
 export const fmtMoeda = (centavos) =>
   (centavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -29,6 +30,49 @@ export function ThemeToggle({ className = '' }) {
   )
 }
 
+/* ---------- banner de página (identidade visual das telas) ---------- */
+
+const ARTES_BANNER = { ondas: OndasFundo, grafico: GraficoFundo, circuito: CircuitoFundo }
+
+export function PageBanner({ titulo, sub, icone: Icone, arte = 'ondas', tom = 'claro', acao, className = '' }) {
+  const escuro = tom === 'escuro'
+  const Arte = ARTES_BANNER[arte]
+  return (
+    <div
+      className={`relative flex min-h-28 items-center overflow-hidden rounded-2xl shadow-sm ${
+        escuro ? 'bg-[#0c3472]' : 'border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-950'
+      } ${className}`}
+    >
+      {Arte && <Arte className="absolute inset-y-0 right-0 h-full w-[46%]" />}
+      <div
+        className={`absolute inset-0 ${escuro
+          ? 'bg-gradient-to-r from-[#0c3472] via-[#0c3472]/80 to-transparent'
+          : 'bg-gradient-to-r from-white via-white/80 to-transparent dark:from-slate-950 dark:via-slate-950/80 dark:to-transparent'}`}
+      />
+      <div className="relative flex w-full flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <div className="flex min-w-0 items-center gap-3">
+          {Icone && (
+            <span
+              className={`hidden shrink-0 rounded-xl p-2.5 sm:block ${
+                escuro ? 'border border-white/20 bg-white/10 text-cyan-200' : 'bg-blue-50 text-blue-600 dark:bg-white/[0.06] dark:text-blue-300'
+              }`}
+            >
+              <Icone size={20} />
+            </span>
+          )}
+          <div className="min-w-0">
+            <h1 className={`font-display text-2xl font-bold tracking-tight ${escuro ? 'text-white' : 'text-slate-900 dark:text-white'}`}>
+              {titulo}
+            </h1>
+            {sub && <p className={`mt-1 text-sm ${escuro ? 'text-blue-100' : 'text-slate-600 dark:text-slate-300'}`}>{sub}</p>}
+          </div>
+        </div>
+        {acao}
+      </div>
+    </div>
+  )
+}
+
 /* ---------- primitivos ---------- */
 
 export function Badge({ cor = 'cinza', children }) {
@@ -46,17 +90,33 @@ export function Badge({ cor = 'cinza', children }) {
   )
 }
 
-export function Kpi({ titulo, valor, sub, destaque, icone: Icone, index = 0 }) {
+const CORES_KPI = {
+  azul: { chip: 'bg-blue-50 text-blue-600 dark:bg-blue-400/10 dark:text-blue-300', brilho: 'bg-blue-500/10 dark:bg-blue-400/15' },
+  verde: { chip: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-300', brilho: 'bg-emerald-500/10 dark:bg-emerald-400/15' },
+  ciano: { chip: 'bg-cyan-50 text-cyan-600 dark:bg-cyan-400/10 dark:text-cyan-300', brilho: 'bg-cyan-500/10 dark:bg-cyan-400/15' },
+  violeta: { chip: 'bg-violet-50 text-violet-600 dark:bg-violet-400/10 dark:text-violet-300', brilho: 'bg-violet-500/10 dark:bg-violet-400/15' },
+  ambar: { chip: 'bg-amber-50 text-amber-600 dark:bg-amber-400/10 dark:text-amber-300', brilho: 'bg-amber-500/10 dark:bg-amber-400/15' },
+  vermelho: { chip: 'bg-rose-50 text-rose-600 dark:bg-rose-400/10 dark:text-rose-300', brilho: 'bg-rose-500/10 dark:bg-rose-400/15' },
+}
+
+export function Kpi({ titulo, valor, sub, destaque, icone: Icone, cor = 'azul', index = 0 }) {
+  const c = CORES_KPI[cor] || CORES_KPI.azul
   return (
     <div className="glass glass-hover anim-fade-up relative overflow-hidden p-5" style={{ animationDelay: `${index * 60}ms` }}>
-      <div className="pointer-events-none absolute -right-4 -top-4 text-slate-900 opacity-[0.05] dark:text-white dark:opacity-[0.07]">
-        {Icone && <Icone size={72} strokeWidth={1} />}
+      <div className={`pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full blur-2xl ${c.brilho}`} />
+      <div className="relative flex items-start justify-between gap-2">
+        <p className="text-xs font-medium uppercase tracking-wider text-slate-500">{titulo}</p>
+        {Icone && (
+          <span className={`shrink-0 rounded-lg p-1.5 ${c.chip}`}>
+            <Icone size={15} />
+          </span>
+        )}
       </div>
-      <p className="text-xs font-medium uppercase tracking-wider text-slate-500">{titulo}</p>
-      <p className={`mt-2 font-display text-3xl font-bold tracking-tight ${destaque ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>
+      <p className={`relative mt-2 font-display text-3xl font-bold tracking-tight ${destaque ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>
         {valor}
       </p>
-      {sub && <p className="mt-1 text-xs text-slate-500">{sub}</p>}
+      {sub && <p className="relative mt-1 text-xs text-slate-500">{sub}</p>}
+      <div className={`absolute inset-x-0 bottom-0 h-0.5 opacity-70 ${c.brilho}`} />
     </div>
   )
 }

@@ -1,89 +1,123 @@
-import { useState } from 'react'
-import { LayoutDashboard, Package, ReceiptText, Sparkles, LogOut, Menu, X } from 'lucide-react'
-import { limparSessao, usuario } from './api'
-import { ThemeProvider, ThemeToggle, Badge } from './ui'
-import { LogoMark } from './art'
+import { useEffect, useState } from 'react'
+import { BrowserRouter, NavLink, Route, Routes, Navigate, useNavigate } from 'react-router-dom'
+import { LayoutDashboard, Package, ReceiptText, Users, Sparkles, Settings, Boxes, LogOut, Menu, X, Bell, Building2, TriangleAlert, CircleCheck, ScrollText, KeyRound, UserRound } from 'lucide-react'
+import { api, limparSessao, usuario } from './api.js'
+import { ThemeProvider, ThemeToggle, ToastProvider } from './ui'
+import { OndasFundo } from './art'
 import Login from './views/Login'
 import Dashboard from './views/Dashboard'
 import Produtos from './views/Produtos'
 import Pedidos from './views/Pedidos'
+import Clientes from './views/Clientes'
 import Assistente from './views/Assistente'
+import Estoque from './views/Estoque'
+import Configuracoes from './views/Configuracoes'
+import Auditoria from './views/Auditoria'
+import Acessos from './views/Acessos'
+import Conta from './views/Conta'
 
 const NAV = [
-  { id: 'painel', rotulo: 'Painel', icone: LayoutDashboard, perfis: ['admin', 'vendedor', 'estoquista'] },
-  { id: 'produtos', rotulo: 'Produtos', icone: Package, perfis: ['admin', 'vendedor', 'estoquista'] },
-  { id: 'pedidos', rotulo: 'Pedidos', icone: ReceiptText, perfis: ['admin', 'vendedor'] },
-  { id: 'assistente', rotulo: 'Assistente', icone: Sparkles, perfis: ['admin', 'vendedor', 'estoquista'] },
+  { id: 'painel', caminho: '/dashboard', rotulo: 'Dashboard', icone: LayoutDashboard, perfis: ['admin', 'vendedor', 'estoquista'] },
+  { id: 'produtos', caminho: '/produtos', rotulo: 'Produtos', icone: Package, perfis: ['admin', 'vendedor', 'estoquista'] },
+  { id: 'estoque', caminho: '/estoque', rotulo: 'Estoque', icone: Boxes, perfis: ['admin', 'vendedor', 'estoquista'] },
+  { id: 'pedidos', caminho: '/pedidos', rotulo: 'Pedidos', icone: ReceiptText, perfis: ['admin', 'vendedor'] },
+  { id: 'clientes', caminho: '/clientes', rotulo: 'Clientes', icone: Users, perfis: ['admin', 'vendedor'] },
+  { id: 'assistente', caminho: '/assistente', rotulo: 'Assistente de IA', icone: Sparkles, perfis: ['admin', 'vendedor', 'estoquista'] },
+  { id: 'acessos', caminho: '/acessos', rotulo: 'Acessos', icone: KeyRound, perfis: ['admin'] },
+  { id: 'auditoria', caminho: '/auditoria', rotulo: 'Auditoria', icone: ScrollText, perfis: ['admin'] },
+  { id: 'configuracoes', caminho: '/configuracoes', rotulo: 'Configurações', icone: Settings, perfis: ['admin'] },
+  { id: 'conta', caminho: '/conta', rotulo: 'Minha conta', icone: UserRound, perfis: ['admin', 'vendedor', 'estoquista'] },
 ]
 
 function Shell() {
-  const [aba, setAba] = useState('painel')
   const [menuAberto, setMenuAberto] = useState(false)
+  const [notificacoesAbertas, setNotificacoesAbertas] = useState(false)
+  const [notificacoes, setNotificacoes] = useState(null)
+  const [carregandoNotificacoes, setCarregandoNotificacoes] = useState(false)
+  const [erroNotificacoes, setErroNotificacoes] = useState('')
+  const [unidade, setUnidade] = useState('Unidade principal')
   const user = usuario()
+  const navigate = useNavigate()
   const itens = NAV.filter((n) => n.perfis.includes(user.perfil))
+
+  useEffect(() => {
+    if (user.perfil !== 'admin') return
+    api('/configuracoes')
+      .then((c) => setUnidade(c.unidade_nome || c.empresa_nome || 'Unidade principal'))
+      .catch(() => {})
+  }, [user.perfil])
+
+  async function alternarNotificacoes() {
+    const abrir = !notificacoesAbertas
+    setNotificacoesAbertas(abrir)
+    if (!abrir || notificacoes !== null || carregandoNotificacoes) return
+
+    setCarregandoNotificacoes(true)
+    setErroNotificacoes('')
+    try {
+      setNotificacoes(await api('/produtos?alerta=true'))
+    } catch (err) {
+      setErroNotificacoes(err.message)
+    } finally {
+      setCarregandoNotificacoes(false)
+    }
+  }
 
   function sair() {
     limparSessao()
-    window.location.reload()
-  }
-
-  function irPara(id) {
-    setAba(id)
-    setMenuAberto(false)
+    window.location.replace('/login')
   }
 
   return (
     <div className="flex min-h-screen">
       {/* sidebar desktop */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-slate-200 bg-white/80 backdrop-blur-md dark:border-white/[0.06] dark:bg-[#0b101d]/80 lg:flex">
-        <div className="flex items-center gap-2.5 px-5 py-5">
-          <LogoMark className="h-9 w-9" />
-          <span className="font-display font-bold tracking-tight text-slate-900 dark:text-white">
-            Pedidos<span className="gradient-text">&amp;Estoque</span>
-          </span>
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-56 flex-col bg-[#12366f] text-white lg:flex">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-44">
+          <OndasFundo className="h-full w-full" />
         </div>
-        <nav className="mt-2 flex-1 space-y-1 px-3">
-          {itens.map((n) => {
-            const ativo = aba === n.id
-            return (
-              <button
+        <div className="relative flex h-32 items-center justify-center px-4 py-3">
+          <img src="/assets/brand-logo.svg" alt="Pedidos & Estoque" className="h-auto w-48 max-w-full object-contain" />
+        </div>
+        <nav className="relative mt-2 flex-1 space-y-1 px-3">
+          {itens.map((n) => (
+              <NavLink
                 key={n.id}
-                onClick={() => irPara(n.id)}
-                className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all ${
-                  ativo
-                    ? 'border border-cyan-500/25 bg-cyan-50 text-cyan-700 dark:border-cyan-400/20 dark:bg-cyan-400/10 dark:text-cyan-200'
-                    : 'border border-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.04] dark:hover:text-white'
+                to={n.caminho}
+                onClick={() => setMenuAberto(false)}
+                className={({ isActive }) => `flex w-full items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium transition-all ${
+                  isActive
+                    ? 'bg-[#2477d4] text-white shadow-sm'
+                    : 'text-blue-100 hover:bg-white/10 hover:text-white'
                 }`}
               >
-                <n.icone size={17} strokeWidth={ativo ? 2.2 : 1.8} />
+                <n.icone size={17} />
                 {n.rotulo}
-                {ativo && <span className="anim-dot ml-auto h-1.5 w-1.5 rounded-full bg-cyan-500 dark:bg-cyan-300" />}
-              </button>
-            )
-          })}
+              </NavLink>
+            ))}
         </nav>
-        <div className="flex items-center gap-2 border-t border-slate-200 p-4 dark:border-white/[0.06]">
-          <div className="glass flex min-w-0 flex-1 items-center gap-2.5 p-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-cyan-500 to-indigo-500 font-display text-sm font-bold text-white">
+        <div className="relative border-t border-white/10 p-3">
+          <div className="flex min-w-0 items-center gap-2.5 rounded-lg px-2 py-2">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 font-display text-sm font-bold text-white">
               {user.nome.slice(0, 2).toUpperCase()}
             </span>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-slate-900 dark:text-white">{user.nome}</p>
-              <Badge cor="azul">{user.perfil}</Badge>
+              <p className="truncate text-sm font-medium text-white">{user.nome}</p>
+              <p className="text-[11px] capitalize text-blue-200">{user.perfil}</p>
             </div>
-            <button onClick={sair} title="Sair" className="text-slate-400 transition-colors hover:text-rose-500">
+            <button onClick={sair} title="Sair" className="text-blue-200 transition-colors hover:text-white">
               <LogOut size={16} />
             </button>
           </div>
-          <ThemeToggle />
         </div>
       </aside>
 
       {/* topbar mobile */}
       <div className="fixed inset-x-0 top-0 z-40 flex items-center justify-between border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur-md dark:border-white/[0.06] dark:bg-[#05070f]/90 lg:hidden">
-        <div className="flex items-center gap-2">
-          <LogoMark className="h-8 w-8" />
-          <span className="font-display font-bold text-slate-900 dark:text-white">P&amp;E</span>
+        <div className="flex items-center gap-2.5">
+          <img src="/favicon.svg" alt="" className="h-9 w-9" />
+          <span className="font-display text-base font-bold leading-tight tracking-tight text-[#12366f] dark:text-white">
+            Pedidos <span className="text-cyan-600 dark:text-cyan-300">&amp;</span> Estoque
+          </span>
         </div>
         <div className="flex items-center gap-2">
           <ThemeToggle />
@@ -96,9 +130,9 @@ function Shell() {
         <div className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden dark:bg-black/60" onClick={() => setMenuAberto(false)}>
           <nav className="anim-fade-up absolute inset-x-4 top-16 space-y-1 rounded-2xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-[#0b101d]">
             {itens.map((n) => (
-              <button key={n.id} onClick={() => irPara(n.id)} className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-sm ${aba === n.id ? 'bg-cyan-50 text-cyan-700 dark:bg-cyan-400/10 dark:text-cyan-200' : 'text-slate-600 dark:text-slate-300'}`}>
+              <NavLink key={n.id} to={n.caminho} onClick={() => setMenuAberto(false)} className={({ isActive }) => `flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-sm ${isActive ? 'bg-cyan-50 text-cyan-700 dark:bg-cyan-400/10 dark:text-cyan-200' : 'text-slate-600 dark:text-slate-300'}`}>
                 <n.icone size={17} /> {n.rotulo}
-              </button>
+              </NavLink>
             ))}
             <button onClick={sair} className="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-sm text-rose-600 dark:text-rose-300">
               <LogOut size={17} /> Sair
@@ -108,11 +142,101 @@ function Shell() {
       )}
 
       {/* conteúdo */}
-      <main className="flex-1 px-4 pb-10 pt-16 lg:ml-60 lg:px-8 lg:pt-8">
-        {aba === 'painel' && <Dashboard irPara={irPara} />}
-        {aba === 'produtos' && <Produtos perfil={user.perfil} />}
-        {aba === 'pedidos' && <Pedidos />}
-        {aba === 'assistente' && <Assistente />}
+      <main className="min-w-0 flex-1 px-4 pb-10 pt-16 lg:ml-56 lg:px-6 lg:pt-4">
+        <header className="mb-4 hidden h-12 items-center justify-between gap-3 lg:flex">
+          <div
+            title="Esta instalação está configurada com uma única unidade."
+            className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300"
+          >
+            <Building2 size={15} className="text-blue-600 dark:text-blue-300" />
+            {unidade}
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="relative">
+              <button
+                type="button"
+                title="Notificações de estoque"
+                aria-label="Notificações de estoque"
+                aria-expanded={notificacoesAbertas}
+                onClick={alternarNotificacoes}
+                className="relative rounded-lg p-2 text-slate-500 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/5"
+              >
+              <Bell size={18} />
+                {notificacoes?.length > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">
+                    {notificacoes.length}
+                  </span>
+                )}
+              </button>
+              {notificacoesAbertas && (
+                <div className="absolute right-0 top-full z-50 mt-2 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-white/10 dark:bg-[#0b101d]">
+                  <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-white/[0.06]">
+                    <p className="text-sm font-semibold text-slate-800 dark:text-white">Alertas de estoque</p>
+                    <button
+                      type="button"
+                      aria-label="Fechar notificações"
+                      onClick={() => setNotificacoesAbertas(false)}
+                      className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                  <div className="max-h-80 overflow-y-auto p-2">
+                    {carregandoNotificacoes ? (
+                      <p className="px-3 py-5 text-center text-sm text-slate-500">Carregando alertas...</p>
+                    ) : erroNotificacoes ? (
+                      <p role="alert" className="px-3 py-5 text-center text-sm text-rose-600 dark:text-rose-300">{erroNotificacoes}</p>
+                    ) : notificacoes?.length ? (
+                      notificacoes.map((produto) => (
+                        <button
+                          key={produto.id}
+                          type="button"
+                          onClick={() => { setNotificacoesAbertas(false); navigate('/estoque') }}
+                          className="flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.04]"
+                        >
+                          <TriangleAlert size={16} className="mt-0.5 shrink-0 text-amber-500" />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-medium text-slate-800 dark:text-slate-100">{produto.nome}</span>
+                            <span className="block text-xs text-slate-500">Estoque {produto.estoque_atual} · mínimo {produto.estoque_minimo}</span>
+                          </span>
+                        </button>
+                      ))
+                    ) : (
+                      <div className="flex items-center gap-2 px-3 py-5 text-sm text-slate-500">
+                        <CircleCheck size={16} className="text-emerald-500" /> Nenhum alerta de estoque.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+            <ThemeToggle />
+            <button
+              type="button"
+              onClick={() => navigate('/conta')}
+              className="flex items-center gap-2 rounded-lg px-2 py-1 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5"
+              title="Minha conta"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-200 text-[10px] font-bold dark:bg-white/10">
+                {user.nome.slice(0, 2).toUpperCase()}
+              </span>
+              {user.nome}
+            </button>
+          </div>
+        </header>
+        <Routes>
+          <Route path="/dashboard" element={<Dashboard irPara={(id) => navigate(`/${id}`)} />} />
+          <Route path="/produtos" element={<Produtos perfil={user.perfil} />} />
+          <Route path="/estoque" element={<Estoque perfil={user.perfil} />} />
+          <Route path="/pedidos" element={<Pedidos />} />
+          <Route path="/clientes" element={<Clientes perfil={user.perfil} />} />
+          <Route path="/assistente" element={<Assistente />} />
+          <Route path="/acessos" element={<Acessos perfil={user.perfil} usuarioAtual={user} />} />
+          <Route path="/auditoria" element={<Auditoria perfil={user.perfil} />} />
+          <Route path="/configuracoes" element={<Configuracoes perfil={user.perfil} />} />
+          <Route path="/conta" element={<Conta />} />
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        </Routes>
       </main>
     </div>
   )
@@ -122,7 +246,20 @@ export default function App() {
   const logado = !!usuario()
   return (
     <ThemeProvider>
-      {logado ? <Shell /> : <Login aoEntrar={() => window.location.reload()} />}
+      <ToastProvider>
+        <BrowserRouter>
+          {logado ? (
+            <Routes>
+              <Route path="/login" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/*" element={<Shell />} />
+            </Routes>
+          ) : (
+            <Routes>
+              <Route path="*" element={<Login aoEntrar={() => window.location.replace('/dashboard')} />} />
+            </Routes>
+          )}
+        </BrowserRouter>
+      </ToastProvider>
     </ThemeProvider>
   )
 }

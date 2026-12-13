@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Plus, PackagePlus, PackageMinus, Search, PackageSearch } from 'lucide-react'
-import { api } from '../api'
-import { Badge, Modal, Skeleton, Vazio, useToast, fmtMoeda } from '../ui'
+import { Plus, PackagePlus, PackageMinus, Search, PackageSearch, Pencil, Trash2, TriangleAlert } from 'lucide-react'
+import { api } from '../api.js'
+import { Badge, Modal, PageBanner, Skeleton, Vazio, useToast, fmtMoeda } from '../ui'
 import { ProductArt } from '../art'
 
 const PODE_EDITAR = ['admin', 'estoquista']
@@ -11,48 +11,102 @@ export default function Produtos({ perfil }) {
   const [busca, setBusca] = useState('')
   const [modal, setModal] = useState(false)
   const [somenteAlerta, setSomenteAlerta] = useState(false)
+  const [editando, setEditando] = useState(null)
+  const [excluindo, setExcluindo] = useState(null)
+  const [movimento, setMovimento] = useState(null)
+  const [quantidade, setQuantidade] = useState('1')
+  const [salvando, setSalvando] = useState(false)
   const toast = useToast()
   const podeEditar = PODE_EDITAR.includes(perfil)
 
   const carregar = async () => {
     try {
-      setProdutos(await api(`/produtos${somenteAlerta ? '?alerta=true' : ''}`))
+      setProdutos(await api('/produtos'))
     } catch (err) {
       toast.erro(err.message)
       setProdutos([])
     }
   }
-  useEffect(() => { carregar() }, [somenteAlerta])
+  useEffect(() => { carregar() }, [])
 
   async function criar(e) {
     e.preventDefault()
     const f = e.target
+    const preco = Number(f.preco.value.replace(',', '.'))
+    if (!Number.isFinite(preco) || preco < 0) {
+      toast.erro('Informe um preço válido')
+      return
+    }
+    setSalvando(true)
     try {
-      await api('/produtos', {
-        method: 'POST',
-        body: {
-          sku: f.sku.value,
-          nome: f.nome.value,
-          preco_centavos: Math.round(parseFloat(f.preco.value.replace(',', '.')) * 100),
-          estoque_atual: parseInt(f.estoque.value || '0'),
-          estoque_minimo: parseInt(f.minimo.value || '0'),
-        },
-      })
-      toast.ok(`Produto "${f.nome.value}" criado`)
+      const dados = {
+        sku: f.sku.value.trim(),
+        nome: f.nome.value.trim(),
+        preco_centavos: Math.round(preco * 100),
+        estoque_atual: parseInt(f.estoque.value || '0'),
+        estoque_minimo: parseInt(f.minimo.value || '0'),
+      }
+      if (editando) {
+        await api(`/produtos/${editando.id}`, { method: 'PATCH', body: dados })
+        toast.ok(`Produto "${f.nome.value}" atualizado`)
+      } else {
+        await api('/produtos', { method: 'POST', body: dados })
+        toast.ok(`Produto "${f.nome.value}" criado`)
+      }
+      await carregar()
       setModal(false)
-      carregar()
+      setEditando(null)
     } catch (err) {
       toast.erro(err.message)
+    } finally {
+      setSalvando(false)
     }
   }
 
-  async function movimentar(p, tipo, qtd) {
+  function movimentar(p, tipo) {
+    setQuantidade('1')
+    setMovimento({ produto: p, tipo })
+  }
+
+  async function confirmarMovimentacao(e) {
+    e.preventDefault()
+    const qtd = Number(quantidade)
+    if (!Number.isInteger(qtd) || qtd < 1) {
+      toast.erro('Informe uma quantidade inteira maior que zero')
+      return
+    }
+    if (movimento.tipo === 'saida' && qtd > movimento.produto.estoque_atual) {
+      toast.erro(`Há apenas ${movimento.produto.estoque_atual} unidade(s) em estoque`)
+      return
+    }
+    setSalvando(true)
     try {
-      const r = await api(`/produtos/${p.id}/movimentar`, { method: 'POST', body: { tipo, quantidade: qtd } })
-      toast.ok(`${p.nome}: estoque agora em ${r.estoque_atual}`)
-      carregar()
+      const { produto, tipo } = movimento
+      const r = await api(`/produtos/${produto.id}/movimentar`, {
+        method: 'POST',
+        body: { tipo, quantidade: qtd, origem_tipo: 'ajuste_manual' },
+      })
+      toast.ok(`${produto.nome}: estoque agora em ${r.estoque_atual}`)
+      setMovimento(null)
+      await carregar()
     } catch (err) {
       toast.erro(err.message)
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  async function excluir() {
+    setSalvando(true)
+    try {
+      await api(`/produtos/${excluindo.id}`, { method: 'PATCH', body: { ativo: false } })
+      toast.ok(`Produto "${excluindo.nome}" excluído`)
+      setExcluindo(null)
+      await carregar()
+    } catch (err) {
+      toast.erro(err.message)
+    } finally {
+      setSalvando(false)
     }
   }
 
@@ -64,43 +118,66 @@ export default function Produtos({ perfil }) {
     )
   }
 
-  const filtrados = produtos.filter(
-    (p) => p.nome.toLowerCase().includes(busca.toLowerCase()) || p.sku.toLowerCase().includes(busca.toLowerCase())
+  const totalAlertas = produtos.filter((p) => p.alerta_estoque).length
+  const filtrados = produtos.filter((p) =>
+    (p.nome.toLowerCase().includes(busca.toLowerCase()) || p.sku.toLowerCase().includes(busca.toLowerCase())) &&
+    (!somenteAlerta || p.alerta_estoque)
   )
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Produtos</h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400 dark:text-slate-500">{filtrados.length} item(ns) no catálogo</p>
-        </div>
-        {podeEditar && (
-          <button className="btn-neon flex items-center gap-2" onClick={() => setModal(true)}>
+      <PageBanner
+        tom="escuro"
+        arte="grafico"
+        icone={PackageSearch}
+        titulo="Produtos"
+        sub={`${filtrados.length} de ${produtos.length} produto(s) · ${totalAlertas} com alerta de estoque`}
+        acao={podeEditar && (
+          <button type="button" className="flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-blue-800 shadow-sm transition-colors hover:bg-blue-50" onClick={() => { setEditando(null); setModal(true) }}>
             <Plus size={16} /> Novo produto
           </button>
         )}
-      </div>
+      />
 
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 sm:max-w-xs">
+        <div className="relative min-w-0 flex-1 sm:max-w-md">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
-          <input className="input-dark pl-9" placeholder="Buscar por nome ou SKU..." value={busca} onChange={(e) => setBusca(e.target.value)} />
+          <input
+            aria-label="Buscar produtos por nome ou SKU"
+            className="input-dark pl-9"
+            placeholder="Buscar por nome ou SKU..."
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+          />
         </div>
         <button
+          type="button"
+          aria-pressed={somenteAlerta}
           onClick={() => setSomenteAlerta(!somenteAlerta)}
-          className={`rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors ${
+          className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors ${
             somenteAlerta
-              ? 'border-amber-500/40 bg-amber-50 text-amber-700'
-              : 'border-slate-300 dark:border-white/10 text-slate-500 dark:text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:text-white'
+              ? 'border-amber-500/40 bg-amber-50 text-amber-800 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200'
+              : 'border-slate-300 bg-white text-slate-600 hover:border-amber-300 hover:text-amber-700 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300'
           }`}
         >
-          só alertas
+          <TriangleAlert size={15} />
+          {somenteAlerta ? 'Mostrar todos' : `Só alertas (${totalAlertas})`}
         </button>
       </div>
 
       {filtrados.length === 0 ? (
-        <Vazio icone={PackageSearch} titulo="Nenhum produto encontrado" sub={busca ? 'Tente outro termo de busca.' : 'Cadastre o primeiro produto do catálogo.'} />
+        <Vazio
+          icone={PackageSearch}
+          titulo={produtos.length === 0 ? 'Nenhum produto cadastrado' : 'Nenhum produto encontrado'}
+          sub={somenteAlerta && !busca
+            ? 'Não há produtos abaixo do estoque mínimo.'
+            : busca ? 'Ajuste a busca ou limpe os filtros.' : 'Cadastre o primeiro produto do catálogo.'}
+          acao={busca || somenteAlerta ? (
+            <button type="button" onClick={() => { setBusca(''); setSomenteAlerta(false) }} className="mt-2 text-sm font-medium text-blue-600 hover:underline dark:text-blue-300">
+              Limpar filtros
+            </button>
+          ) : null}
+        />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {filtrados.map((p, i) => (
@@ -121,18 +198,20 @@ export default function Produtos({ perfil }) {
                 <p className="mt-0.5 font-display font-semibold text-slate-900 dark:text-white">{p.nome}</p>
                 <div className="mt-2 flex items-baseline justify-between">
                   <span className="font-display text-xl font-bold gradient-text">{fmtMoeda(p.preco_centavos)}</span>
-                  <span className={`text-sm font-semibold ${p.estoque_atual <= p.estoque_minimo ? 'text-rose-600' : 'text-slate-700 dark:text-slate-200'}`}>
+                  <span className={`text-sm font-semibold ${p.estoque_atual <= p.estoque_minimo ? 'text-rose-600 dark:text-rose-300' : 'text-slate-700 dark:text-slate-200'}`}>
                     {p.estoque_atual} <span className="text-xs font-normal text-slate-500 dark:text-slate-400 dark:text-slate-500">un</span>
                   </span>
                 </div>
                 {podeEditar && (
-                  <div className="mt-4 flex gap-2">
-                    <button className="btn-ghost flex flex-1 items-center justify-center gap-1.5 py-1.5 text-xs" onClick={() => movimentar(p, 'entrada', 10)}>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <button type="button" className="btn-ghost flex min-w-24 flex-1 items-center justify-center gap-1.5 py-1.5 text-xs" onClick={() => movimentar(p, 'entrada')}>
                       <PackagePlus size={14} /> entrada
                     </button>
-                    <button className="btn-ghost flex flex-1 items-center justify-center gap-1.5 py-1.5 text-xs" onClick={() => movimentar(p, 'saida', 1)}>
+                    <button type="button" className="btn-ghost flex min-w-24 flex-1 items-center justify-center gap-1.5 py-1.5 text-xs" onClick={() => movimentar(p, 'saida')}>
                       <PackageMinus size={14} /> saída
                     </button>
+                    <button type="button" title={`Editar ${p.nome}`} aria-label={`Editar ${p.nome}`} className="rounded-xl border border-slate-300 p-2 text-blue-600 transition-colors hover:bg-blue-50 dark:border-white/10 dark:hover:bg-blue-400/10" onClick={() => { setEditando(p); setModal(true) }}><Pencil size={14} /></button>
+                    <button type="button" title={`Desativar ${p.nome}`} aria-label={`Desativar ${p.nome}`} className="rounded-xl border border-slate-300 p-2 text-rose-500 transition-colors hover:bg-rose-50 dark:border-white/10 dark:hover:bg-rose-400/10" onClick={() => setExcluindo(p)}><Trash2 size={14} /></button>
                   </div>
                 )}
               </div>
@@ -141,34 +220,76 @@ export default function Produtos({ perfil }) {
         </div>
       )}
 
-      <Modal aberto={modal} titulo="Novo produto" aoFechar={() => setModal(false)}>
+      <Modal aberto={modal} titulo={editando ? 'Editar produto' : 'Novo produto'} aoFechar={() => { setModal(false); setEditando(null) }}>
         <form onSubmit={criar} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 dark:text-slate-500">SKU</label>
-              <input name="sku" required className="input-dark font-mono" placeholder="SKU-001" />
+              <input name="sku" required defaultValue={editando?.sku || ''} className="input-dark font-mono" placeholder="SKU-001" />
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 dark:text-slate-500">Preço (R$)</label>
-              <input name="preco" required className="input-dark" placeholder="199,90" />
+              <input name="preco" required defaultValue={editando ? (editando.preco_centavos / 100).toFixed(2).replace('.', ',') : ''} className="input-dark" placeholder="199,90" />
             </div>
           </div>
           <div>
             <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 dark:text-slate-500">Nome</label>
-            <input name="nome" required className="input-dark" placeholder="Teclado mecânico" />
+            <input name="nome" required defaultValue={editando?.nome || ''} className="input-dark" placeholder="Teclado mecânico" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 dark:text-slate-500">Estoque inicial</label>
-              <input name="estoque" type="number" min="0" defaultValue="0" className="input-dark" />
+              <input name="estoque" type="number" min="0" defaultValue={editando?.estoque_atual ?? 0} className="input-dark" />
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 dark:text-slate-500">Estoque mínimo</label>
-              <input name="minimo" type="number" min="0" defaultValue="0" className="input-dark" />
+              <input name="minimo" type="number" min="0" defaultValue={editando?.estoque_minimo ?? 0} className="input-dark" />
             </div>
           </div>
-          <button className="btn-neon w-full">Criar produto</button>
+          <button type="submit" disabled={salvando} className="btn-neon w-full disabled:cursor-wait disabled:opacity-60">
+            {salvando ? 'Salvando...' : editando ? 'Salvar alterações' : 'Criar produto'}
+          </button>
         </form>
+      </Modal>
+      <Modal aberto={!!movimento} titulo={movimento?.tipo === 'entrada' ? 'Registrar entrada' : 'Registrar saída'} aoFechar={() => setMovimento(null)}>
+        {movimento && (
+          <form onSubmit={confirmarMovimentacao} className="space-y-4">
+            <div className="rounded-xl bg-slate-50 p-4 dark:bg-white/[0.04]">
+              <p className="font-medium text-slate-900 dark:text-white">{movimento.produto.nome}</p>
+              <p className="mt-1 text-sm text-slate-500">Estoque atual: {movimento.produto.estoque_atual} unidade(s)</p>
+            </div>
+            <div>
+              <label htmlFor="quantidade-movimento" className="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-300">Quantidade</label>
+              <input
+                id="quantidade-movimento"
+                type="number"
+                min="1"
+                step="1"
+                required
+                autoFocus
+                value={quantidade}
+                onChange={(e) => setQuantidade(e.target.value)}
+                className="input-dark"
+              />
+            </div>
+            <button type="submit" disabled={salvando} className="btn-neon w-full disabled:cursor-wait disabled:opacity-60">
+              {salvando ? 'Salvando...' : `Confirmar ${movimento.tipo}`}
+            </button>
+          </form>
+        )}
+      </Modal>
+      <Modal aberto={!!excluindo} titulo="Excluir produto" aoFechar={() => setExcluindo(null)}>
+        {excluindo && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600 dark:text-slate-300">Deseja desativar <strong>{excluindo.nome}</strong>? O produto deixará de aparecer nas operações, mas o histórico será preservado.</p>
+            <div className="flex gap-3">
+              <button type="button" className="btn-ghost flex-1" onClick={() => setExcluindo(null)}>Voltar</button>
+              <button type="button" disabled={salvando} className="flex-1 rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-wait disabled:opacity-60" onClick={excluir}>
+                {salvando ? 'Desativando...' : 'Desativar produto'}
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   )

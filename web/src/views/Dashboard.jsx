@@ -1,18 +1,29 @@
 import { useEffect, useState } from 'react'
 import { DollarSign, ShoppingCart, Package, Users, TrendingUp, TriangleAlert } from 'lucide-react'
-import { api } from '../api'
+import { api } from '../api.js'
 import { Kpi, Skeleton, Vazio, fmtMoeda } from '../ui'
+import { GraficoFundo } from '../art'
+import { ResponsiveContainer, AreaChart, Area, CartesianGrid, XAxis, YAxis, Tooltip, PieChart, Pie, Cell } from 'recharts'
 
 export default function Dashboard({ irPara }) {
   const [resumo, setResumo] = useState(null)
-  const [maisVendidos, setMaisVendidos] = useState([])
+  const [porStatus, setPorStatus] = useState([])
+  const [faturamentoSerie, setFaturamentoSerie] = useState([])
   const [erro, setErro] = useState('')
 
   useEffect(() => {
-    Promise.all([api('/dashboard/resumo'), api('/dashboard/series')])
-      .then(([r, s]) => {
+    Promise.all([
+      api('/dashboard/resumo'),
+      api('/dashboard/series'),
+      api('/dashboard/series?tipo=por_status'),
+      api('/dashboard/series?tipo=faturamento_por_pedido'),
+    ])
+      .then(([r, _s, status, faturamento]) => {
         setResumo(r)
-        setMaisVendidos(s.find((x) => x.tipo === 'mais_vendidos')?.pontos || [])
+        setPorStatus(status.find((x) => x.tipo === 'por_status')?.pontos || [])
+        setFaturamentoSerie((faturamento.find((x) => x.tipo === 'faturamento_por_pedido')?.pontos || [])
+          .map((p) => ({ label: p.label, valor: p.valor / 100 }))
+          .reverse())
       })
       .catch((err) => setErro(err.message))
   }, [])
@@ -27,80 +38,90 @@ export default function Dashboard({ irPara }) {
     )
   }
 
-  const maxQtd = Math.max(1, ...maisVendidos.map((p) => p.valor))
-  const barW = 36
-  const gap = 18
-  const altura = 160
-  const largura = maisVendidos.length * (barW + gap)
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Visão geral</h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400 dark:text-slate-500">Resumo da operação agora.</p>
+      <div className="relative flex min-h-32 items-center overflow-hidden rounded-2xl bg-[#0c3472]">
+        <GraficoFundo className="absolute inset-y-0 right-0 h-full w-[48%]" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#0c3472] via-[#0c3472]/80 to-transparent" />
+        <div className="relative px-5 py-5">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-white">Visão geral</h1>
+          <p className="mt-1 text-sm text-blue-100">Resumo da operação agora.</p>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
-        <Kpi index={0} icone={DollarSign} titulo="Faturamento" valor={fmtMoeda(resumo.faturamento_centavos)} sub="pedidos confirmados" />
-        <Kpi index={1} icone={ShoppingCart} titulo="Confirmados" valor={resumo.pedidos_confirmados} sub={`${resumo.pedidos_rascunho} em rascunho`} />
-        <Kpi index={2} icone={Package} titulo="Produtos" valor={resumo.total_produtos} sub="no catálogo" />
-        <Kpi index={3} icone={Users} titulo="Clientes" valor={resumo.total_clientes} />
-        <Kpi index={4} icone={TriangleAlert} titulo="Alertas de estoque" valor={resumo.produtos_alerta} destaque={resumo.produtos_alerta > 0} sub="no mínimo ou abaixo" />
+        <Kpi index={0} icone={DollarSign} cor="azul" titulo="Faturamento" valor={fmtMoeda(resumo.faturamento_centavos)} sub="pedidos confirmados" />
+        <Kpi index={1} icone={ShoppingCart} cor="verde" titulo="Confirmados" valor={resumo.pedidos_confirmados} sub={`${resumo.pedidos_rascunho} em rascunho`} />
+        <Kpi index={2} icone={Package} cor="violeta" titulo="Produtos" valor={resumo.total_produtos} sub="no catálogo" />
+        <Kpi index={3} icone={Users} cor="ciano" titulo="Clientes" valor={resumo.total_clientes} />
+        <Kpi index={4} icone={TriangleAlert} cor="vermelho" titulo="Alertas de estoque" valor={resumo.produtos_alerta} destaque={resumo.produtos_alerta > 0} sub="no mínimo ou abaixo" />
         <button
           onClick={() => irPara('pedidos')}
-          className="glass glass-hover anim-fade-up group flex items-center justify-between p-5 text-left"
+          className="anim-fade-up group relative flex items-center justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-[#0e3a7d] to-[#09265c] p-5 text-left shadow-[0_8px_24px_rgba(37,99,235,0.18)]"
           style={{ animationDelay: '300ms' }}
         >
-          <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 dark:text-slate-500">Novo pedido</p>
-            <p className="mt-2 font-display text-xl font-semibold text-slate-900 dark:text-white">Criar agora</p>
+          <div className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-cyan-400/15 blur-2xl" />
+          <div className="relative">
+            <p className="text-xs font-medium uppercase tracking-wider text-blue-100">Novo pedido</p>
+            <p className="mt-2 font-display text-xl font-semibold text-white">Criar agora</p>
           </div>
-          <span className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] p-2 text-cyan-600 transition-transform group-hover:translate-x-1">
+          <span className="relative rounded-xl border border-white/20 bg-white/10 p-2 text-cyan-100 transition-transform group-hover:translate-x-1">
             <TrendingUp size={20} />
           </span>
         </button>
       </div>
 
-      <div className="glass anim-fade-up p-6" style={{ animationDelay: '200ms' }}>
-        <div className="mb-5 flex items-center justify-between">
-          <h2 className="font-display font-semibold text-slate-900 dark:text-white">Produtos mais vendidos</h2>
-          <span className="font-mono text-xs text-slate-500 dark:text-slate-400 dark:text-slate-500">unidades confirmadas</span>
-        </div>
-        {maisVendidos.length === 0 ? (
-          <p className="py-8 text-center text-sm text-slate-500 dark:text-slate-400 dark:text-slate-500">Nenhuma venda confirmada ainda — confirme um pedido para ver o gráfico.</p>
-        ) : (
-          <div className="overflow-x-auto pb-2">
-            <svg width={Math.max(largura, 300)} height={altura + 46} className="min-w-full">
-              <defs>
-                <linearGradient id="barra" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#06b6d4" />
-                  <stop offset="100%" stopColor="#6366f1" />
-                </linearGradient>
-              </defs>
-              {[0.25, 0.5, 0.75, 1].map((f) => (
-                <line key={f} x1="0" x2={largura} y1={altura * f} y2={altura * f} stroke="rgba(15,23,42,0.08)" strokeDasharray="3 5" />
-              ))}
-              {maisVendidos.map((p, i) => {
-                const h = (p.valor / maxQtd) * (altura - 20)
-                const x = i * (barW + gap)
-                return (
-                  <g key={p.label} className="group cursor-default">
-                    <rect x={x} y={altura - h} width={barW} height={h} rx="6" fill="url(#barra)" className="transition-opacity group-hover:opacity-80" />
-                    <text x={x + barW / 2} y={altura - h - 8} textAnchor="middle" fontSize="13" fontWeight="700" fill="#334155" fontFamily="'Space Grotesk', sans-serif">
-                      {p.valor}
-                    </text>
-                    <text x={x + barW / 2} y={altura + 18} textAnchor="middle" fontSize="11" fill="#64748b">
-                      {p.label.length > 10 ? p.label.slice(0, 9) + '…' : p.label}
-                    </text>
-                    <text x={x + barW / 2} y={altura + 34} textAnchor="middle" fontSize="10" fill="#94a3b8">
-                      estoque {p.extra}
-                    </text>
-                  </g>
-                )
-              })}
-            </svg>
+      <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
+        <div className="glass anim-fade-up p-5" style={{ animationDelay: '200ms' }}>
+          <div className="mb-4 flex items-center justify-between">
+            <div>
+              <h2 className="font-display font-semibold text-slate-900 dark:text-white">Faturamento dos últimos pedidos</h2>
+              <p className="mt-1 text-xs text-slate-500">Pedidos confirmados</p>
+            </div>
           </div>
-        )}
+          {faturamentoSerie.length === 0 ? (
+            <p className="py-16 text-center text-sm text-slate-500">Nenhuma venda confirmada ainda.</p>
+          ) : (
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={faturamentoSerie} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="faturamento" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#2563eb" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="#2563eb" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis tickFormatter={(v) => `R$ ${v}`} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <Tooltip formatter={(v) => fmtMoeda(Number(v) * 100)} />
+                  <Area type="monotone" dataKey="valor" stroke="#2563eb" strokeWidth={2.5} fill="url(#faturamento)" />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+
+        <div className="glass anim-fade-up p-5" style={{ animationDelay: '260ms' }}>
+          <h2 className="font-display font-semibold text-slate-900 dark:text-white">Pedidos por status</h2>
+          {porStatus.length === 0 ? (
+            <p className="py-16 text-center text-sm text-slate-500">Nenhum pedido cadastrado.</p>
+          ) : (
+            <div className="mt-3 h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={porStatus.map((p) => ({ name: p.label, value: p.valor }))} dataKey="value" nameKey="name" innerRadius={58} outerRadius={82} paddingAngle={3}>
+                    {porStatus.map((p) => (
+                      <Cell key={p.label} fill={p.label === 'confirmado' ? '#22c55e' : p.label === 'rascunho' ? '#f59e0b' : '#ef4444'} />
+                    ))}
+                  </Pie>
+                  <Tooltip />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
       </div>
 
       {resumo.produtos_alerta > 0 && (

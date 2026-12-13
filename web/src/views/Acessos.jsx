@@ -1,0 +1,446 @@
+import { useEffect, useMemo, useState } from 'react'
+import {
+  KeyRound, Plus, Search, Pencil, UserCheck, UserX, Key, Shield,
+} from 'lucide-react'
+import { api } from '../api.js'
+import { Badge, Modal, PageBanner, Vazio, useToast } from '../ui'
+
+const PERFIS = [
+  { valor: 'admin', rotulo: 'Administrador', desc: 'Acesso total, configurações e auditoria' },
+  { valor: 'vendedor', rotulo: 'Vendedor', desc: 'Clientes, pedidos e consultoria' },
+  { valor: 'estoquista', rotulo: 'Estoquista', desc: 'Produtos e movimentações de estoque' },
+]
+
+function gerarSenha() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$'
+  let s = ''
+  for (let i = 0; i < 12; i++) s += chars[Math.floor(Math.random() * chars.length)]
+  return s
+}
+
+export default function Acessos({ perfil, usuarioAtual }) {
+  const toast = useToast()
+  const [usuarios, setUsuarios] = useState(null)
+  const [busca, setBusca] = useState('')
+  const [filtroPerfil, setFiltroPerfil] = useState('todos')
+  const [filtroStatus, setFiltroStatus] = useState('todos')
+  const [modalCriar, setModalCriar] = useState(false)
+  const [editando, setEditando] = useState(null)
+  const [resetSenha, setResetSenha] = useState(null)
+  const [senha, setSenha] = useState('')
+  const [senha2, setSenha2] = useState('')
+  const [enviando, setEnviando] = useState(false)
+
+  function preencherSenhaGerada() {
+    const s = gerarSenha()
+    setSenha(s)
+    setSenha2(s)
+  }
+
+  function limparSenhas() {
+    setSenha('')
+    setSenha2('')
+  }
+
+  async function carregar() {
+    try {
+      setUsuarios(await api('/configuracoes/usuarios'))
+    } catch (err) {
+      toast.erro(err.message)
+      setUsuarios([])
+    }
+  }
+
+  useEffect(() => {
+    if (perfil === 'admin') carregar()
+  }, [perfil])
+
+  const filtrados = useMemo(() => {
+    const termo = busca.toLocaleLowerCase()
+    return (usuarios || []).filter((u) => {
+      const bateBusca = !termo
+        || u.nome.toLocaleLowerCase().includes(termo)
+        || u.email.toLocaleLowerCase().includes(termo)
+      const batePerfil = filtroPerfil === 'todos' || u.perfil === filtroPerfil
+      const bateStatus = filtroStatus === 'todos'
+        || (filtroStatus === 'ativo' && u.ativo)
+        || (filtroStatus === 'inativo' && !u.ativo)
+      return bateBusca && batePerfil && bateStatus
+    })
+  }, [usuarios, busca, filtroPerfil, filtroStatus])
+
+  const totais = useMemo(() => {
+    const lista = usuarios || []
+    return {
+      total: lista.length,
+      ativos: lista.filter((u) => u.ativo).length,
+      admins: lista.filter((u) => u.perfil === 'admin' && u.ativo).length,
+    }
+  }, [usuarios])
+
+  async function criarAcesso(e) {
+    e.preventDefault()
+    const f = e.target
+    if (senha !== senha2) {
+      toast.erro('As senhas não coincidem')
+      return
+    }
+    setEnviando(true)
+    try {
+      await api('/configuracoes/usuarios', {
+        method: 'POST',
+        body: {
+          nome: f.nome.value.trim(),
+          email: f.email.value.trim(),
+          senha,
+          perfil: f.perfil.value,
+        },
+      })
+      toast.ok('Acesso criado com sucesso')
+      setModalCriar(false)
+      limparSenhas()
+      carregar()
+    } catch (err) {
+      toast.erro(err.message)
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  async function salvarEdicao(e) {
+    e.preventDefault()
+    const f = e.target
+    setEnviando(true)
+    try {
+      const atualizado = await api(`/configuracoes/usuarios/${editando.id}`, {
+        method: 'PATCH',
+        body: {
+          nome: f.nome.value.trim(),
+          perfil: f.perfil.value,
+        },
+      })
+      setUsuarios((lista) => lista.map((x) => (x.id === atualizado.id ? atualizado : x)))
+      toast.ok('Acesso atualizado')
+      setEditando(null)
+    } catch (err) {
+      toast.erro(err.message)
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  async function salvarNovaSenha(e) {
+    e.preventDefault()
+    if (senha !== senha2) {
+      toast.erro('As senhas não coincidem')
+      return
+    }
+    setEnviando(true)
+    try {
+      await api(`/configuracoes/usuarios/${resetSenha.id}`, {
+        method: 'PATCH',
+        body: { senha },
+      })
+      toast.ok(`Senha de ${resetSenha.nome} redefinida`)
+      setResetSenha(null)
+      limparSenhas()
+    } catch (err) {
+      toast.erro(err.message)
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  async function alternarAtivo(u) {
+    try {
+      const atualizado = await api(`/configuracoes/usuarios/${u.id}`, {
+        method: 'PATCH',
+        body: { ativo: !u.ativo },
+      })
+      setUsuarios((lista) => lista.map((x) => (x.id === u.id ? atualizado : x)))
+      toast.ok(atualizado.ativo ? `${u.nome} reativado` : `${u.nome} desativado`)
+    } catch (err) {
+      toast.erro(err.message)
+    }
+  }
+
+  if (perfil !== 'admin') {
+    return <div className="glass p-8 text-sm text-slate-500">Somente administradores gerenciam acessos.</div>
+  }
+
+  if (usuarios === null) {
+    return <div className="glass h-96 skeleton" />
+  }
+
+  return (
+    <div className="space-y-5">
+      <PageBanner
+        arte="circuito"
+        icone={KeyRound}
+        titulo="Acessos"
+        sub="Crie contas, defina perfis e redefina senhas"
+        acao={(
+          <button
+            type="button"
+            className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
+            onClick={() => { limparSenhas(); setModalCriar(true) }}
+          >
+            <Plus size={16} /> Criar acesso
+          </button>
+        )}
+      />
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="glass px-4 py-3">
+          <p className="text-xs uppercase tracking-wide text-slate-500">Total</p>
+          <p className="mt-1 font-display text-2xl font-bold text-slate-900 dark:text-white">{totais.total}</p>
+        </div>
+        <div className="glass px-4 py-3">
+          <p className="text-xs uppercase tracking-wide text-slate-500">Ativos</p>
+          <p className="mt-1 font-display text-2xl font-bold text-emerald-600 dark:text-emerald-400">{totais.ativos}</p>
+        </div>
+        <div className="glass px-4 py-3">
+          <p className="text-xs uppercase tracking-wide text-slate-500">Admins ativos</p>
+          <p className="mt-1 font-display text-2xl font-bold text-blue-600 dark:text-blue-400">{totais.admins}</p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative min-w-[220px] flex-1">
+          <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            className="input-dark pl-9"
+            placeholder="Buscar por nome ou e-mail"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+          />
+        </div>
+        <select className="input-dark w-auto" value={filtroPerfil} onChange={(e) => setFiltroPerfil(e.target.value)}>
+          <option value="todos">Todos os perfis</option>
+          {PERFIS.map((p) => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
+        </select>
+        <select className="input-dark w-auto" value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}>
+          <option value="todos">Todos os status</option>
+          <option value="ativo">Somente ativos</option>
+          <option value="inativo">Somente inativos</option>
+        </select>
+      </div>
+
+      {filtrados.length === 0 ? (
+        <Vazio
+          icone={KeyRound}
+          titulo="Nenhum acesso encontrado"
+          sub="Ajuste os filtros ou crie um novo acesso."
+          acao={(
+            <button type="button" className="mt-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white" onClick={() => setModalCriar(true)}>
+              Criar acesso
+            </button>
+          )}
+        />
+      ) : (
+        <div className="glass overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-left text-sm">
+              <thead className="border-b border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:border-white/[0.06] dark:bg-white/[0.03] dark:text-slate-400">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Usuário</th>
+                  <th className="px-4 py-3 font-medium">Perfil</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium">Criado em</th>
+                  <th className="px-4 py-3 font-medium text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtrados.map((u) => (
+                  <tr key={u.id} className="border-b border-slate-50 last:border-0 dark:border-white/[0.04]">
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-700 dark:bg-white/10 dark:text-blue-200">
+                          {u.nome.slice(0, 2).toUpperCase()}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-slate-800 dark:text-slate-100">
+                            {u.nome}
+                            {usuarioAtual?.id === u.id && (
+                              <span className="ml-2 text-[10px] font-semibold uppercase text-slate-400">você</span>
+                            )}
+                          </p>
+                          <p className="truncate text-xs text-slate-500">{u.email}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3"><Badge cor="azul">{u.perfil}</Badge></td>
+                    <td className="px-4 py-3">
+                      <Badge cor={u.ativo ? 'verde' : 'cinza'}>{u.ativo ? 'ativo' : 'inativo'}</Badge>
+                    </td>
+                    <td className="px-4 py-3 text-slate-500">
+                      {u.created_at ? new Date(u.created_at).toLocaleDateString('pt-BR') : '—'}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        <button
+                          type="button"
+                          title="Editar"
+                          onClick={() => setEditando(u)}
+                          className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50 dark:border-white/10 dark:hover:bg-white/5"
+                        >
+                          <Pencil size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          title="Redefinir senha"
+                          onClick={() => { limparSenhas(); setResetSenha(u) }}
+                          className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50 dark:border-white/10 dark:hover:bg-white/5"
+                        >
+                          <Key size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          title={u.ativo ? 'Desativar' : 'Reativar'}
+                          onClick={() => alternarAtivo(u)}
+                          disabled={usuarioAtual?.id === u.id && u.ativo}
+                          className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50 disabled:opacity-40 dark:border-white/10 dark:hover:bg-white/5"
+                        >
+                          {u.ativo ? <UserX size={14} /> : <UserCheck size={14} />}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <Modal aberto={modalCriar} titulo="Criar acesso" aoFechar={() => setModalCriar(false)}>
+        <form onSubmit={criarAcesso} className="space-y-3">
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-500">Nome completo</label>
+            <input name="nome" className="input-dark" required maxLength={120} placeholder="Ex.: Ana Souza" />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-500">E-mail de login</label>
+            <input name="email" type="email" className="input-dark" required placeholder="ana@empresa.com" />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-500">Perfil</label>
+            <select name="perfil" className="input-dark" defaultValue="vendedor" required>
+              {PERFIS.map((p) => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
+            </select>
+            <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-slate-500">
+              <Shield size={12} className="mt-0.5 shrink-0" />
+              O perfil define o que a pessoa pode ver e alterar no sistema.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-500">Senha inicial</label>
+              <input
+                type="text"
+                className="input-dark font-mono text-sm"
+                required
+                minLength={8}
+                value={senha}
+                onChange={(e) => setSenha(e.target.value)}
+                placeholder="mín. 8 caracteres"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-500">Confirmar senha</label>
+              <input
+                type="text"
+                className="input-dark font-mono text-sm"
+                required
+                minLength={8}
+                value={senha2}
+                onChange={(e) => setSenha2(e.target.value)}
+              />
+            </div>
+          </div>
+          <button
+            type="button"
+            className="text-xs font-medium text-blue-600 hover:underline"
+            onClick={preencherSenhaGerada}
+          >
+            Gerar senha segura
+          </button>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-white/10" onClick={() => setModalCriar(false)}>Cancelar</button>
+            <button disabled={enviando} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+              {enviando ? 'Criando…' : 'Criar acesso'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal aberto={!!editando} titulo="Editar acesso" aoFechar={() => setEditando(null)}>
+        {editando && (
+          <form onSubmit={salvarEdicao} className="space-y-3">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-500">Nome</label>
+              <input name="nome" className="input-dark" required defaultValue={editando.nome} maxLength={120} />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-500">E-mail</label>
+              <input className="input-dark opacity-70" value={editando.email} disabled readOnly />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-500">Perfil</label>
+              <select name="perfil" className="input-dark" defaultValue={editando.perfil} required>
+                {PERFIS.map((p) => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-white/10" onClick={() => setEditando(null)}>Cancelar</button>
+              <button disabled={enviando} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+                {enviando ? 'Salvando…' : 'Salvar'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <Modal aberto={!!resetSenha} titulo="Redefinir senha" aoFechar={() => setResetSenha(null)}>
+        {resetSenha && (
+          <form onSubmit={salvarNovaSenha} className="space-y-3">
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Nova senha para <strong>{resetSenha.nome}</strong> ({resetSenha.email}).
+            </p>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-500">Nova senha</label>
+              <input
+                type="text"
+                className="input-dark font-mono text-sm"
+                required
+                minLength={8}
+                value={senha}
+                onChange={(e) => setSenha(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-500">Confirmar</label>
+              <input
+                type="text"
+                className="input-dark font-mono text-sm"
+                required
+                minLength={8}
+                value={senha2}
+                onChange={(e) => setSenha2(e.target.value)}
+              />
+            </div>
+            <button type="button" className="text-xs font-medium text-blue-600 hover:underline" onClick={preencherSenhaGerada}>
+              Gerar senha segura
+            </button>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-white/10" onClick={() => setResetSenha(null)}>Cancelar</button>
+              <button disabled={enviando} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+                {enviando ? 'Salvando…' : 'Redefinir'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+    </div>
+  )
+}
