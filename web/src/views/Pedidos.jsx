@@ -6,7 +6,7 @@ import { ProductArt } from '../art'
 
 const COR_STATUS = { confirmado: 'verde', rascunho: 'amarelo', cancelado: 'vermelho' }
 
-export default function Pedidos() {
+export default function Pedidos({ perfil }) {
   const [pedidos, setPedidos] = useState(null)
   const [produtos, setProdutos] = useState([])
   const [clientes, setClientes] = useState([])
@@ -32,7 +32,13 @@ export default function Pedidos() {
       setPedidos([])
     }
   }
-  useEffect(() => { carregar() }, [])
+  useEffect(() => {
+    if (!perfil || perfil === 'admin' || perfil === 'vendedor') carregar()
+  }, [])
+
+  if (perfil && perfil !== 'admin' && perfil !== 'vendedor') {
+    return <div className="glass p-8 text-sm text-slate-500">Somente administradores e vendedores podem acessar pedidos.</div>
+  }
 
   const total = carrinho.reduce((s, i) => s + i.preco_centavos * i.quantidade, 0)
 

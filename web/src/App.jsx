@@ -228,7 +228,7 @@ function Shell() {
           <Route path="/dashboard" element={<Dashboard irPara={(id) => navigate(`/${id}`)} />} />
           <Route path="/produtos" element={<Produtos perfil={user.perfil} />} />
           <Route path="/estoque" element={<Estoque perfil={user.perfil} />} />
-          <Route path="/pedidos" element={<Pedidos />} />
+          <Route path="/pedidos" element={<Pedidos perfil={user.perfil} />} />
           <Route path="/clientes" element={<Clientes perfil={user.perfil} />} />
           <Route path="/assistente" element={<Assistente />} />
           <Route path="/acessos" element={<Acessos perfil={user.perfil} usuarioAtual={user} />} />
