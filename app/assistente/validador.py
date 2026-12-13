@@ -103,19 +103,23 @@ async def gerar_sql_via_llm(pergunta: str) -> str:
     if not cfg.openrouter_api_key:
         raise RuntimeError("OPENROUTER_API_KEY não configurada")
     async with httpx.AsyncClient(timeout=60) as client:
-        resp = await client.post(
-            f"{cfg.openrouter_base_url.rstrip('/')}/chat/completions",
-            headers={"Authorization": f"Bearer {cfg.openrouter_api_key}"},
-            json={
-                "model": cfg.openrouter_model,
-                "messages": [
-                    {"role": "system", "content": PROMPT_SISTEMA},
-                    {"role": "user", "content": pergunta},
-                ],
-                "max_tokens": 1500,
-                "temperature": 0,
-            },
-        )
+        payload = {
+            "model": cfg.openrouter_model,
+            "messages": [
+                {"role": "system", "content": PROMPT_SISTEMA},
+                {"role": "user", "content": pergunta},
+            ],
+            "max_tokens": 1500,
+            "temperature": 0,
+        }
+        headers = {"Authorization": f"Bearer {cfg.openrouter_api_key}"}
+        url = f"{cfg.openrouter_base_url.rstrip('/')}/chat/completions"
+        # 1 retry: os modelos gratuitos falham com 429/5xx de vez em quando
+        for tentativa in range(2):
+            resp = await client.post(url, headers=headers, json=payload)
+            if resp.status_code in (429, 500, 502, 503, 504) and tentativa == 0:
+                continue
+            break
     resp.raise_for_status()
     mensagem = resp.json()["choices"][0]["message"]
     sql = _limpar_cercas(mensagem.get("content") or "")

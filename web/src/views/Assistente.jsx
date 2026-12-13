@@ -40,28 +40,28 @@ export default function Assistente() {
   return (
     <div className="mx-auto flex h-[calc(100vh-7.5rem)] max-w-3xl flex-col">
       <div className="flex items-center gap-3">
-        <span className="rounded-xl border border-fuchsia-400/20 bg-fuchsia-400/10 p-2 text-fuchsia-300">
+        <span className="rounded-xl border border-fuchsia-500/20 bg-fuchsia-50 p-2 text-fuchsia-600 dark:border-fuchsia-400/20 dark:bg-fuchsia-400/10 dark:text-fuchsia-300">
           <Sparkles size={18} />
         </span>
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-white">Assistente de dados</h1>
-          <p className="text-sm text-slate-500">Pergunte em português — a resposta é SQL validado, executado somente leitura.</p>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-white dark:text-white">Assistente de dados</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400 dark:text-slate-500">Pergunte em português — a resposta é SQL validado, executado somente leitura.</p>
         </div>
       </div>
 
       <div className="mt-5 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
         {mensagens.length === 0 && (
           <div className="glass anim-fade-up p-6">
-            <p className="font-display font-semibold text-slate-200">Experimente perguntar</p>
+            <p className="font-display font-semibold text-slate-200 dark:text-slate-100 dark:text-white">Experimente perguntar</p>
             <div className="mt-3 flex flex-wrap gap-2">
               {SUGESTOES.map((s) => (
-                <button key={s} onClick={() => perguntar(s)} className="rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1.5 text-sm text-slate-300 transition-colors hover:border-cyan-400/40 hover:text-cyan-200">
+                <button key={s} onClick={() => perguntar(s)} className="rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1.5 text-sm text-slate-300 dark:text-slate-400 transition-colors hover:border-cyan-500/40 hover:text-cyan-700 dark:hover:border-cyan-400/40 dark:hover:text-cyan-200">
                   {s}
                 </button>
               ))}
             </div>
-            <div className="mt-5 flex items-start gap-2 text-xs text-slate-500">
-              <Lock size={13} className="mt-0.5 shrink-0 text-slate-600" />
+            <div className="mt-5 flex items-start gap-2 text-xs text-slate-500 dark:text-slate-400 dark:text-slate-500">
+              <Lock size={13} className="mt-0.5 shrink-0 text-slate-600 dark:text-slate-300" />
               Toda consulta passa por allowlist de tabelas e roda com um usuário Postgres sem permissão de escrita.
             </div>
           </div>
@@ -81,12 +81,12 @@ export default function Assistente() {
                   <p className="text-sm text-rose-300">{m.erro}</p>
                 ) : (
                   <>
-                    <p className="text-sm text-slate-200">{m.interpretacao}</p>
+                    <p className="text-sm text-slate-200 dark:text-slate-100 dark:text-white">{m.interpretacao}</p>
                     {m.linhas.length > 0 && (
                       <div className="mt-3 overflow-x-auto rounded-xl border border-white/[0.06]">
                         <table className="w-full text-left text-xs">
                           <thead>
-                            <tr className="border-b border-white/[0.07] text-slate-500">
+                            <tr className="border-b border-white/[0.07] text-slate-500 dark:text-slate-400 dark:text-slate-500">
                               {m.colunas.map((c) => (
                                 <th key={c} className="px-3 py-2 font-medium uppercase tracking-wider">{c}</th>
                               ))}
@@ -96,7 +96,7 @@ export default function Assistente() {
                             {m.linhas.map((l, ri) => (
                               <tr key={ri} className="border-b border-white/[0.04] last:border-0">
                                 {l.map((v, ci) => (
-                                  <td key={ci} className="px-3 py-2 font-mono text-slate-300">{String(v)}</td>
+                                  <td key={ci} className="px-3 py-2 font-mono text-slate-300 dark:text-slate-400">{String(v)}</td>
                                 ))}
                               </tr>
                             ))}
@@ -104,11 +104,11 @@ export default function Assistente() {
                         </table>
                       </div>
                     )}
-                    <details className="mt-3 text-xs text-slate-500">
-                      <summary className="flex cursor-pointer select-none items-center gap-1.5 hover:text-slate-300">
+                    <details className="mt-3 text-xs text-slate-500 dark:text-slate-400 dark:text-slate-500">
+                      <summary className="flex cursor-pointer select-none items-center gap-1.5 hover:text-slate-300 dark:text-slate-400">
                         <Database size={12} /> ver SQL executado
                       </summary>
-                      <pre className="mt-2 overflow-x-auto rounded-lg bg-black/40 p-3 font-mono text-[11px] leading-relaxed text-cyan-200/80">{m.sql}</pre>
+                      <pre className="mt-2 overflow-x-auto rounded-lg bg-black/40 p-3 font-mono text-[11px] leading-relaxed text-cyan-100/90">{m.sql}</pre>
                     </details>
                   </>
                 )}
@@ -134,7 +134,7 @@ export default function Assistente() {
         className="glass mt-4 flex items-center gap-2 p-2"
       >
         <input
-          className="flex-1 bg-transparent px-3 text-sm text-slate-100 placeholder:text-slate-500 outline-none"
+          className="flex-1 bg-transparent px-3 text-sm text-slate-100 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 dark:text-slate-400 dark:text-slate-500 outline-none"
           placeholder="Pergunte algo sobre produtos, pedidos, estoque..."
           value={texto}
           onChange={(e) => setTexto(e.target.value)}

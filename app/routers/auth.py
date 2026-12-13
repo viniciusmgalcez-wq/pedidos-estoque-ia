@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import auth as auth_service
@@ -31,6 +32,9 @@ async def criar_usuario(
 ):
     if dados.perfil not in (p.value for p in Perfil):
         raise HTTPException(status_code=422, detail="Perfil inválido (admin | vendedor | estoquista)")
+    existe = await db.execute(select(Usuario).where(Usuario.email == dados.email))
+    if existe.scalar_one_or_none() is not None:
+        raise HTTPException(status_code=409, detail=f"Email '{dados.email}' já cadastrado")
     novo = Usuario(
         nome=dados.nome,
         email=dados.email,

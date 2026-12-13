@@ -42,23 +42,25 @@ export function ProductArt({ sku, nome, className = '' }) {
           <stop offset="100%" stopColor={c2} />
         </linearGradient>
       </defs>
-      <rect width="120" height="120" fill={`url(#${gid})`} opacity="0.16" />
-      <rect width="120" height="120" fill="#05070f" opacity="0.35" />
-      <circle cx={fx} cy={fy} r={r} fill={c1} opacity="0.35" />
-      <circle cx={120 - fx} cy={120 - fy} r={r * 0.7} fill={c2} opacity="0.3" />
-      <rect x={0} y={95 + ((h >> 9) % 12)} width="120" height="2" fill={c1} opacity="0.5" transform={`rotate(${ang / 6} 60 60)`} />
+      <rect width="120" height="120" fill={`url(#${gid})`} opacity="0.18" />
+      <rect className="only-light" width="120" height="120" fill="#ffffff" opacity="0.55" />
+      <rect className="only-dark" width="120" height="120" fill="#05070f" opacity="0.35" />
+      <circle cx={fx} cy={fy} r={r} fill={c1} opacity="0.3" />
+      <circle cx={120 - fx} cy={120 - fy} r={r * 0.7} fill={c2} opacity="0.25" />
+      <rect x={0} y={95 + ((h >> 9) % 12)} width="120" height="2" fill={c2} opacity="0.5" transform={`rotate(${ang / 6} 60 60)`} />
       <text
         x="60" y="68"
         textAnchor="middle"
         fontFamily="'Space Grotesk', sans-serif"
         fontSize="30" fontWeight="700"
-        fill="#e2e8f0"
+        fill="currentColor"
+        className="text-slate-800 dark:text-slate-200"
         opacity="0.9"
         letterSpacing="1"
       >
         {iniciais}
       </text>
-      <text x="60" y="86" textAnchor="middle" fontFamily="monospace" fontSize="8" fill={c1} opacity="0.8">
+      <text x="60" y="86" textAnchor="middle" fontFamily="monospace" fontSize="8" fill={c2} opacity="0.9">
         {sku}
       </text>
     </svg>
