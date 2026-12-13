@@ -115,7 +115,15 @@ async def gerar_sql_via_llm(pergunta: str) -> str:
         # 1 retry: os modelos gratuitos falham com 429/5xx de vez em quando
         for tentativa in range(2):
             resp = await client.post(url, headers=headers, json=payload)
-            if resp.status_code in (429, 500, 502, 503, 504) and tentativa == 0:
+            if resp.status_code == 429:
+                reset = resp.headers.get("x-ratelimit-reset")
+                detalhe = ""
+                if reset and reset.isdigit():
+                    from datetime import datetime, timezone
+                    quando = datetime.fromtimestamp(int(reset) / 1000, tz=timezone.utc)
+                    detalhe = f" (reseta em {quando:%H:%M} UTC)"
+                raise RuntimeError(f"Cota diária do OpenRouter gratuita esgotada{detalhe}")
+            if resp.status_code in (500, 502, 503, 504) and tentativa == 0:
                 continue
             break
     resp.raise_for_status()

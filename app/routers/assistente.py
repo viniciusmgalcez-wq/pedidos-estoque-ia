@@ -36,11 +36,11 @@ async def perguntar(
         raise HTTPException(status_code=422, detail="Pergunta vazia")
     try:
         sql = await gerar_sql_via_llm(dados.pergunta)
-    except RuntimeError:
+    except RuntimeError as e:
         try:
             sql = gerar_sql_fallback(dados.pergunta)
-        except LookupError as e:
-            raise HTTPException(status_code=422, detail=str(e))
+        except LookupError as sem_template:
+            raise HTTPException(status_code=503, detail=f"{e} {sem_template}")
     except Exception:
         try:
             sql = gerar_sql_fallback(dados.pergunta)
