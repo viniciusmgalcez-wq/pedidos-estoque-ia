@@ -1,1 +1,94 @@
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap');
 @import "tailwindcss";
+
+@theme {
+  --font-display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  --font-sans: 'Inter', system-ui, sans-serif;
+  --color-ink: #05070f;
+  --color-panel: #0b101d;
+  --color-neon: #22d3ee;
+  --color-violet: #818cf8;
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  @apply bg-[#05070f] text-slate-200 font-sans antialiased;
+  background-image:
+    radial-gradient(60rem 30rem at 85% -10%, rgba(99, 102, 241, 0.13), transparent 60%),
+    radial-gradient(50rem 28rem at -10% 110%, rgba(34, 211, 238, 0.09), transparent 60%);
+  background-attachment: fixed;
+}
+
+/* ---------- utilitários ---------- */
+
+.glass {
+  @apply rounded-2xl border border-white/[0.07] bg-white/[0.03] backdrop-blur-sm;
+}
+
+.glass-hover {
+  @apply transition-colors duration-200 hover:border-white/[0.14] hover:bg-white/[0.05];
+}
+
+.gradient-text {
+  @apply bg-clip-text text-transparent;
+  background-image: linear-gradient(100deg, #22d3ee, #818cf8 55%, #e879f9);
+}
+
+.btn-neon {
+  @apply relative overflow-hidden rounded-xl px-4 py-2 text-sm font-semibold text-[#05070f] transition-transform duration-150 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100;
+  background-image: linear-gradient(100deg, #22d3ee, #818cf8);
+}
+
+.btn-ghost {
+  @apply rounded-xl border border-white/10 px-4 py-2 text-sm font-medium text-slate-300 transition-colors hover:border-white/25 hover:text-white;
+}
+
+.input-dark {
+  @apply w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all focus:border-cyan-400/50 focus:bg-white/[0.06] focus:ring-2 focus:ring-cyan-400/20;
+}
+
+/* ---------- animações ---------- */
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes drift {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(4%, -6%) scale(1.12); }
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes shimmer {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+
+.anim-fade-up { animation: fade-up 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.anim-drift { animation: drift 14s ease-in-out infinite; }
+.anim-dot { animation: pulse-dot 2s ease-in-out infinite; }
+.anim-toast { animation: toast-in 0.25s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+
+.skeleton {
+  background: linear-gradient(100deg, rgba(255,255,255,0.04) 40%, rgba(255,255,255,0.1) 50%, rgba(255,255,255,0.04) 60%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+/* scrollbar discreta */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
