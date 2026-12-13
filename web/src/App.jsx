@@ -65,6 +65,7 @@ function Shell() {
     const num = Number(id)
     setFilialId(num)
     definirFilialAtiva(num)
+    setNotificacoes(null)
   }
 
   async function alternarNotificacoes() {
@@ -253,10 +254,10 @@ function Shell() {
           </div>
         </header>
         <Routes>
-          <Route path="/dashboard" element={<Dashboard irPara={(id) => navigate(`/${id}`)} />} />
-          <Route path="/produtos" element={<Produtos perfil={user.perfil} />} />
-          <Route path="/estoque" element={<Estoque perfil={user.perfil} />} />
-          <Route path="/pedidos" element={<Pedidos perfil={user.perfil} />} />
+          <Route path="/dashboard" element={<Dashboard irPara={(id) => navigate(`/${id}`)} filialId={filialId} />} />
+          <Route path="/produtos" element={<Produtos perfil={user.perfil} filialId={filialId} />} />
+          <Route path="/estoque" element={<Estoque perfil={user.perfil} filialId={filialId} />} />
+          <Route path="/pedidos" element={<Pedidos perfil={user.perfil} filialId={filialId} />} />
           <Route path="/clientes" element={<Clientes perfil={user.perfil} />} />
           <Route path="/assistente" element={<Assistente />} />
           <Route path="/filiais" element={<Filiais perfil={user.perfil} />} />

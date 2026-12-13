@@ -4,7 +4,7 @@ import { api } from '../api.js'
 import { Badge, Modal, Vazio, useToast } from '../ui'
 import { OndasFundo } from '../art'
 
-export default function Estoque({ perfil }) {
+export default function Estoque({ perfil, filialId }) {
   const [produtos, setProdutos] = useState(null)
   const [busca, setBusca] = useState('')
   const [filtroSituacao, setFiltroSituacao] = useState('todos')
@@ -22,7 +22,7 @@ export default function Estoque({ perfil }) {
     }
   }
 
-  useEffect(() => { carregar() }, [])
+  useEffect(() => { carregar() }, [filialId])
 
   async function movimentar(e) {
     e.preventDefault()

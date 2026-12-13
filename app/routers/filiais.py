@@ -3,6 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import auditoria
+from app import estoque_svc
 from app.auth import exige_perfil, get_usuario_atual
 from app.database import get_db
 from app.filiais_svc import definir_matriz, garantir_matriz
@@ -41,6 +42,7 @@ async def criar(
     filial = Filial(**dados.model_dump())
     db.add(filial)
     await db.flush()
+    criados = await estoque_svc.semear_filial_nova(db, filial.id)
     if dados.eh_matriz:
         await definir_matriz(db, filial.id)
         cfg = await db.get(ConfiguracaoEmpresa, 1)
@@ -53,7 +55,7 @@ async def criar(
         acao="filial.criar",
         recurso="filiais",
         recurso_id=filial.id,
-        detalhe=f"{filial.codigo}:{filial.nome}",
+        detalhe=f"{filial.codigo}:{filial.nome} estoques_zerados={criados}",
         ip=cliente_ip(request),
         usuario_id=admin.id,
     )

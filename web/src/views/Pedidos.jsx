@@ -6,7 +6,7 @@ import { ProductArt } from '../art'
 
 const COR_STATUS = { confirmado: 'verde', rascunho: 'amarelo', cancelado: 'vermelho' }
 
-export default function Pedidos({ perfil }) {
+export default function Pedidos({ perfil, filialId }) {
   const [pedidos, setPedidos] = useState(null)
   const [produtos, setProdutos] = useState([])
   const [clientes, setClientes] = useState([])
@@ -34,7 +34,7 @@ export default function Pedidos({ perfil }) {
   }
   useEffect(() => {
     if (!perfil || perfil === 'admin' || perfil === 'vendedor') carregar()
-  }, [])
+  }, [filialId, perfil])
 
   if (perfil && perfil !== 'admin' && perfil !== 'vendedor') {
     return <div className="glass p-8 text-sm text-slate-500">Somente administradores e vendedores podem acessar pedidos.</div>

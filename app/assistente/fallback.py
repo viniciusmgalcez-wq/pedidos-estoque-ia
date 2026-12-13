@@ -35,10 +35,12 @@ TEMPLATES: list[tuple[tuple[str, ...], str]] = [
     (
         ("estoque", "estoque baixo", "repor", "mínimo"),
         """
-        SELECT sku, nome, estoque_atual, estoque_minimo
-        FROM produtos
-        WHERE ativo AND estoque_atual <= estoque_minimo
-        ORDER BY estoque_atual - estoque_minimo
+        SELECT p.sku, p.nome, e.estoque_atual, e.estoque_minimo, f.codigo AS filial
+        FROM estoques_filial e
+        JOIN produtos p ON p.id = e.produto_id
+        JOIN filiais f ON f.id = e.filial_id
+        WHERE p.ativo AND e.estoque_atual <= e.estoque_minimo
+        ORDER BY e.estoque_atual - e.estoque_minimo
         LIMIT 50
         """,
     ),

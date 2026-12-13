@@ -1,39 +1,76 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_usuario_atual
 from app.database import get_db
-from app.models import ItemPedido, Cliente, Pedido, Produto, StatusPedido, Usuario
+from app.filiais_svc import garantir_matriz
+from app.models import (
+    Cliente,
+    EstoqueFilial,
+    Filial,
+    ItemPedido,
+    Pedido,
+    Produto,
+    StatusPedido,
+    Usuario,
+)
 from app.schemas.dashboard import DashboardResumo, SeriePonto, SerieSaida
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 
+async def _filial_id(
+    db: AsyncSession,
+    filial_id: int | None,
+    x_filial_id: int | None,
+    usuario: Usuario,
+) -> int:
+    matriz = await garantir_matriz(db)
+    escolhida = filial_id or x_filial_id or usuario.filial_id or matriz.id
+    filial = await db.get(Filial, escolhida)
+    if filial is None or not filial.ativa:
+        return matriz.id
+    return filial.id
+
+
 @router.get("/resumo", response_model=DashboardResumo)
 async def resumo(
-    _: Usuario = Depends(get_usuario_atual),
+    filial_id: int | None = Query(default=None),
+    x_filial_id: int | None = Header(default=None, alias="X-Filial-Id"),
+    usuario: Usuario = Depends(get_usuario_atual),
     db: AsyncSession = Depends(get_db),
 ):
+    fid = await _filial_id(db, filial_id, x_filial_id, usuario)
+
     async def escalar(stmt) -> int:
         return (await db.execute(stmt)).scalar_one()
 
     return DashboardResumo(
         total_produtos=await escalar(select(func.count()).select_from(Produto)),
         produtos_alerta=await escalar(
-            select(func.count()).select_from(Produto).where(Produto.estoque_atual <= Produto.estoque_minimo)
+            select(func.count())
+            .select_from(EstoqueFilial)
+            .where(
+                EstoqueFilial.filial_id == fid,
+                EstoqueFilial.estoque_atual <= EstoqueFilial.estoque_minimo,
+            )
         ),
         total_clientes=await escalar(select(func.count()).select_from(Cliente)),
         pedidos_confirmados=await escalar(
-            select(func.count()).select_from(Pedido).where(Pedido.status == StatusPedido.confirmado)
+            select(func.count())
+            .select_from(Pedido)
+            .where(Pedido.status == StatusPedido.confirmado, Pedido.filial_id == fid)
         ),
         pedidos_rascunho=await escalar(
-            select(func.count()).select_from(Pedido).where(Pedido.status == StatusPedido.rascunho)
+            select(func.count())
+            .select_from(Pedido)
+            .where(Pedido.status == StatusPedido.rascunho, Pedido.filial_id == fid)
         ),
         faturamento_centavos=await escalar(
             select(func.coalesce(func.sum(Pedido.total_centavos), 0))
             .select_from(Pedido)
-            .where(Pedido.status == StatusPedido.confirmado)
+            .where(Pedido.status == StatusPedido.confirmado, Pedido.filial_id == fid)
         ),
     )
 
@@ -42,17 +79,28 @@ async def resumo(
 async def series(
     tipo: str = Query(default="mais_vendidos", pattern="^(mais_vendidos|por_status|faturamento_por_pedido)$"),
     limite: int = Query(default=10, ge=1, le=50),
-    _: Usuario = Depends(get_usuario_atual),
+    filial_id: int | None = Query(default=None),
+    x_filial_id: int | None = Header(default=None, alias="X-Filial-Id"),
+    usuario: Usuario = Depends(get_usuario_atual),
     db: AsyncSession = Depends(get_db),
 ):
+    fid = await _filial_id(db, filial_id, x_filial_id, usuario)
+
     if tipo == "mais_vendidos":
-        # Quantidade vendida por produto, considerando pedidos confirmados.
         stmt = (
-            select(Produto.nome, func.sum(ItemPedido.quantidade).label("qtd"), Produto.estoque_atual)
+            select(
+                Produto.nome,
+                func.sum(ItemPedido.quantidade).label("qtd"),
+                func.coalesce(EstoqueFilial.estoque_atual, 0),
+            )
             .join(ItemPedido, ItemPedido.produto_id == Produto.id)
             .join(Pedido, Pedido.id == ItemPedido.pedido_id)
-            .where(Pedido.status == StatusPedido.confirmado)
-            .group_by(Produto.id, Produto.nome, Produto.estoque_atual)
+            .outerjoin(
+                EstoqueFilial,
+                (EstoqueFilial.produto_id == Produto.id) & (EstoqueFilial.filial_id == fid),
+            )
+            .where(Pedido.status == StatusPedido.confirmado, Pedido.filial_id == fid)
+            .group_by(Produto.id, Produto.nome, EstoqueFilial.estoque_atual)
             .order_by(func.sum(ItemPedido.quantidade).desc())
             .limit(limite)
         )
@@ -67,6 +115,7 @@ async def series(
     if tipo == "por_status":
         stmt = (
             select(Pedido.status, func.count())
+            .where(Pedido.filial_id == fid)
             .group_by(Pedido.status)
             .order_by(func.count().desc())
         )
@@ -77,10 +126,9 @@ async def series(
             )
         ]
 
-    # faturamento_por_pedido: últimos pedidos confirmados
     stmt = (
         select(Pedido.id, Pedido.total_centavos)
-        .where(Pedido.status == StatusPedido.confirmado)
+        .where(Pedido.status == StatusPedido.confirmado, Pedido.filial_id == fid)
         .order_by(Pedido.confirmed_at.desc())
         .limit(limite)
     )

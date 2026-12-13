@@ -26,6 +26,7 @@ class SerieSaida(BaseModel):
 class MovimentacaoSaida(BaseModel):
     id: int
     produto_id: int
+    filial_id: int | None = None
     tipo: str
     quantidade: int
     saldo_apos: int

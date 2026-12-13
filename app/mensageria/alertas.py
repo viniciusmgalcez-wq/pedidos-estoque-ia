@@ -23,11 +23,16 @@ async def talvez_alertar_estoque(
     produto: Produto,
     estoque_antes: int,
     origem: str,
+    estoque_atual: int | None = None,
+    estoque_minimo: int | None = None,
+    unidade: str | None = None,
     usuario_id: int | None = None,
 ) -> bool:
     """Envia Telegram se o produto acabou de entrar em alerta (antes ok → agora baixo)."""
-    agora_alerta = produto.estoque_atual <= produto.estoque_minimo
-    antes_alerta = estoque_antes <= produto.estoque_minimo
+    atual = produto.estoque_atual if estoque_atual is None else estoque_atual
+    minimo = produto.estoque_minimo if estoque_minimo is None else estoque_minimo
+    agora_alerta = atual <= minimo
+    antes_alerta = estoque_antes <= minimo
     if not agora_alerta or antes_alerta:
         return False
 
@@ -39,11 +44,11 @@ async def talvez_alertar_estoque(
 
     texto = telegram.formatar_alerta_estoque(
         empresa=cfg.empresa_nome if cfg else "Pedidos & Estoque",
-        unidade=cfg.unidade_nome if cfg else "Matriz",
+        unidade=unidade or (cfg.unidade_nome if cfg else "Matriz"),
         sku=produto.sku,
         nome=produto.nome,
-        estoque_atual=produto.estoque_atual,
-        estoque_minimo=produto.estoque_minimo,
+        estoque_atual=atual,
+        estoque_minimo=minimo,
         origem=origem,
     )
     try:
@@ -66,7 +71,7 @@ async def talvez_alertar_estoque(
         acao="telegram.alerta_estoque",
         recurso="produtos",
         recurso_id=produto.id,
-        detalhe=f"saldo={produto.estoque_atual} min={produto.estoque_minimo} origem={origem}",
+        detalhe=f"saldo={atual} min={minimo} origem={origem}",
         usuario_id=usuario_id,
     )
     return True

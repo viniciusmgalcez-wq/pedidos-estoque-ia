@@ -36,11 +36,13 @@ export function definirFilialAtiva(id) {
 }
 
 export async function api(caminho, opcoes = {}) {
+  const filial = filialAtivaId()
   const resp = await fetch(`/api${caminho}`, {
     ...opcoes,
     headers: {
       'Content-Type': 'application/json',
       ...(token() ? { Authorization: `Bearer ${token()}` } : {}),
+      ...(filial ? { 'X-Filial-Id': String(filial) } : {}),
       ...(opcoes.headers || {}),
     },
     body: opcoes.body ? JSON.stringify(opcoes.body) : undefined,

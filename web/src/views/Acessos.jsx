@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  KeyRound, Plus, Search, Pencil, UserCheck, UserX, Key, Shield,
+  KeyRound, Plus, Search, Pencil, UserCheck, UserX, Key, Shield, Trash2,
 } from 'lucide-react'
 import { api } from '../api.js'
 import { Badge, Modal, PageBanner, Vazio, useToast } from '../ui'
@@ -27,6 +27,7 @@ export default function Acessos({ perfil, usuarioAtual }) {
   const [modalCriar, setModalCriar] = useState(false)
   const [editando, setEditando] = useState(null)
   const [resetSenha, setResetSenha] = useState(null)
+  const [removendo, setRemovendo] = useState(null)
   const [senha, setSenha] = useState('')
   const [senha2, setSenha2] = useState('')
   const [enviando, setEnviando] = useState(false)
@@ -176,6 +177,21 @@ export default function Acessos({ perfil, usuarioAtual }) {
     }
   }
 
+  async function remover() {
+    if (!removendo) return
+    setEnviando(true)
+    try {
+      await api(`/auth/usuarios/${removendo.id}`, { method: 'DELETE' })
+      setUsuarios((lista) => lista.filter((x) => x.id !== removendo.id))
+      toast.ok(`${removendo.nome} removido`)
+      setRemovendo(null)
+    } catch (err) {
+      toast.erro(err.message)
+    } finally {
+      setEnviando(false)
+    }
+  }
+
   if (perfil !== 'admin') {
     return <div className="glass p-8 text-sm text-slate-500">Somente administradores gerenciam acessos.</div>
   }
@@ -316,6 +332,15 @@ export default function Acessos({ perfil, usuarioAtual }) {
                           className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50 disabled:opacity-40 dark:border-white/10 dark:hover:bg-white/5"
                         >
                           {u.ativo ? <UserX size={14} /> : <UserCheck size={14} />}
+                        </button>
+                        <button
+                          type="button"
+                          title="Remover acesso"
+                          onClick={() => setRemovendo(u)}
+                          disabled={usuarioAtual?.id === u.id}
+                          className="rounded-lg border border-slate-200 p-2 text-rose-500 hover:bg-rose-50 disabled:opacity-40 dark:border-white/10 dark:hover:bg-rose-400/10"
+                        >
+                          <Trash2 size={14} />
                         </button>
                       </div>
                     </td>
@@ -469,6 +494,29 @@ export default function Acessos({ perfil, usuarioAtual }) {
               </button>
             </div>
           </form>
+        )}
+      </Modal>
+
+      <Modal aberto={!!removendo} titulo="Remover acesso" aoFechar={() => setRemovendo(null)}>
+        {removendo && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Deseja remover definitivamente <strong>{removendo.nome}</strong> ({removendo.email})? O login deixa de
+              existir e o histórico de auditoria é mantido sem vínculo à conta. Usuários com pedidos no histórico não
+              podem ser removidos — nesse caso, desative o acesso.
+            </p>
+            <div className="flex gap-3">
+              <button type="button" className="btn-ghost flex-1" onClick={() => setRemovendo(null)}>Cancelar</button>
+              <button
+                type="button"
+                disabled={enviando}
+                className="flex-1 rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-wait disabled:opacity-60"
+                onClick={remover}
+              >
+                {enviando ? 'Removendo…' : 'Remover definitivamente'}
+              </button>
+            </div>
+          </div>
         )}
       </Modal>
     </div>

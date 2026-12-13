@@ -20,6 +20,8 @@ TABELAS_PERMITIDAS = {
     "pedidos",
     "itens_pedido",
     "movimentacoes_estoque",
+    "estoques_filial",
+    "filiais",
     # usuarios propositalmente fora: evita vazamento de email/senha_hash via LLM
 }
 
@@ -62,12 +64,14 @@ def validar_sql(sql: str) -> str:
 
 ESQUEMA_PARA_PROMPT = """
 Tabelas (PostgreSQL):
-- produtos(id, sku, nome, preco_centavos, estoque_atual, estoque_minimo, ativo)
+- produtos(id, sku, nome, preco_centavos, estoque_atual, estoque_minimo, ativo) — estoque_atual é soma agregada de todas as filiais
+- estoques_filial(id, produto_id -> produtos.id, filial_id -> filiais.id, estoque_atual, estoque_minimo) — saldo por filial (fonte de verdade)
+- filiais(id, codigo, nome, cidade, uf, ativa, eh_matriz)
 - clientes(id, nome, documento, email, telefone, created_at)
-- pedidos(id, cliente_id -> clientes.id, vendedor_id -> usuarios.id, status ('rascunho'|'confirmado'|'cancelado'), total_centavos, created_at, confirmed_at)
+- pedidos(id, cliente_id -> clientes.id, vendedor_id -> usuarios.id, filial_id -> filiais.id, status ('rascunho'|'confirmado'|'cancelado'), total_centavos, created_at, confirmed_at)
 - itens_pedido(id, pedido_id -> pedidos.id, produto_id -> produtos.id, quantidade, preco_unitario_centavos)
-- movimentacoes_estoque(id, produto_id -> produtos.id, tipo ('entrada'|'saida'|'ajuste'), quantidade, saldo_apos, origem_tipo, origem_id, usuario_id, created_at)
-Regras: gere APENAS uma instrução SELECT válida em PostgreSQL, sem ';', sem subconsultas em tabelas fora da lista, com LIMIT no máximo 200. Valores monetários estão em centavos. Nunca consulte a tabela usuarios.
+- movimentacoes_estoque(id, produto_id -> produtos.id, filial_id -> filiais.id, tipo ('entrada'|'saida'|'ajuste'), quantidade, saldo_apos, origem_tipo, origem_id, usuario_id, created_at)
+Regras: gere APENAS uma instrução SELECT válida em PostgreSQL, sem ';', sem subconsultas em tabelas fora da lista, com LIMIT no máximo 200. Valores monetários estão em centavos. Nunca consulte a tabela usuarios. Para estoque operacional, prefira estoques_filial.
 """
 
 

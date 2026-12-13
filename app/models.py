@@ -123,11 +123,28 @@ class ItemPedido(Base):
     produto: Mapped[Produto] = relationship(lazy="selectin")
 
 
+class EstoqueFilial(Base):
+    """Saldo de um produto em uma filial (fonte de verdade do estoque)."""
+
+    __tablename__ = "estoques_filial"
+    __table_args__ = (UniqueConstraint("produto_id", "filial_id", name="uq_estoque_produto_filial"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    produto_id: Mapped[int] = mapped_column(ForeignKey("produtos.id"))
+    filial_id: Mapped[int] = mapped_column(ForeignKey("filiais.id"))
+    estoque_atual: Mapped[int] = mapped_column(Integer, default=0)
+    estoque_minimo: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class MovimentacaoEstoque(Base):
     __tablename__ = "movimentacoes_estoque"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     produto_id: Mapped[int] = mapped_column(ForeignKey("produtos.id"))
+    filial_id: Mapped[int | None] = mapped_column(ForeignKey("filiais.id"), nullable=True)
     tipo: Mapped[TipoMovimentacao] = mapped_column(Enum(TipoMovimentacao, name="tipo_mov_enum"))
     quantidade: Mapped[int] = mapped_column(Integer)
     saldo_apos: Mapped[int] = mapped_column(Integer)

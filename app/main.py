@@ -48,7 +48,7 @@ app.add_middleware(
     allow_origins=origens or ["http://127.0.0.1:5173", "http://localhost:5173"],
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-Filial-Id"],
     max_age=600,
 )
 app.add_middleware(SecurityHeadersMiddleware)

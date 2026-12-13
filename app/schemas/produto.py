@@ -9,6 +9,7 @@ class ProdutoEntrada(BaseModel):
     preco_centavos: int
     estoque_atual: int = 0
     estoque_minimo: int = 0
+    filial_id: int | None = None  # onde o saldo inicial entra
 
     @field_validator("preco_centavos", "estoque_atual", "estoque_minimo")
     @classmethod
@@ -22,8 +23,7 @@ class ProdutoAtualizacao(BaseModel):
     sku: str | None = None
     nome: str | None = None
     preco_centavos: int | None = None
-    estoque_atual: int | None = None
-    estoque_minimo: int | None = None
+    estoque_minimo: int | None = None  # atualiza mínimo da filial (via query) ou catálogo
     ativo: bool | None = None
 
 
@@ -36,6 +36,7 @@ class ProdutoSaida(BaseModel):
     estoque_minimo: int
     ativo: bool
     alerta_estoque: bool
+    filial_id: int | None = None
 
     model_config = {"from_attributes": True}
 
@@ -44,3 +45,4 @@ class MovimentacaoEntrada(BaseModel):
     tipo: str  # entrada | saida | ajuste
     quantidade: int
     origem_tipo: str = "manual"
+    filial_id: int | None = None

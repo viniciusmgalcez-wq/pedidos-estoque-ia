@@ -1,5 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import select
+import re
+
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import auditoria
@@ -7,8 +9,8 @@ from app import auth as auth_service
 from app.auth import criar_token, get_usuario_atual
 from app.database import get_db
 from app.filiais_svc import garantir_matriz
-from app.models import Filial, Perfil, Usuario
-from app.schemas.auth import AlterarSenhaEntrada, LoginEntrada, TokenSaida, UsuarioCriacao, UsuarioSaida
+from app.models import AuditoriaEvento, Filial, MovimentacaoEstoque, Pedido, Perfil, Usuario
+from app.schemas.auth import EMAIL_REGEX, AlterarSenhaEntrada, LoginEntrada, TokenSaida, UsuarioCriacao, UsuarioSaida
 from app.security import cliente_ip
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -78,6 +80,8 @@ async def criar_usuario(
 ):
     if dados.perfil not in (p.value for p in Perfil):
         raise HTTPException(status_code=422, detail="Perfil inválido (admin | vendedor | estoquista)")
+    if not re.fullmatch(EMAIL_REGEX, dados.email):
+        raise HTTPException(status_code=422, detail="E-mail inválido. Use o formato nome@dominio (ex.: ana@empresa.com)")
     existe = await db.execute(select(Usuario).where(Usuario.email == dados.email))
     if existe.scalar_one_or_none() is not None:
         raise HTTPException(status_code=409, detail=f"Email '{dados.email}' já cadastrado")
@@ -105,3 +109,44 @@ async def criar_usuario(
         usuario_id=usuario.id,
     )
     return novo
+
+
+@router.delete("/usuarios/{usuario_id}", status_code=204)
+async def remover_usuario(
+    usuario_id: int,
+    request: Request,
+    usuario: Usuario = Depends(auth_service.exige_perfil(Perfil.admin)),
+    db: AsyncSession = Depends(get_db),
+):
+    alvo = await db.get(Usuario, usuario_id)
+    if alvo is None:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+    if alvo.id == usuario.id:
+        raise HTTPException(status_code=400, detail="Você não pode remover o seu próprio acesso")
+    if alvo.perfil == Perfil.admin:
+        admins = await db.execute(
+            select(func.count()).select_from(Usuario).where(Usuario.perfil == Perfil.admin, Usuario.ativo)
+        )
+        if (admins.scalar_one() or 0) <= 1:
+            raise HTTPException(status_code=409, detail="É necessário pelo menos um administrador ativo")
+    tem_pedidos = await db.execute(select(Pedido.id).where(Pedido.vendedor_id == alvo.id).limit(1))
+    if tem_pedidos.scalar_one_or_none() is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Este usuário tem pedidos no histórico e não pode ser removido. Desative o acesso em vez de remover.",
+        )
+    # preserva o histórico (auditoria e movimentações) sem manter a referência à conta
+    await db.execute(update(AuditoriaEvento).where(AuditoriaEvento.usuario_id == alvo.id).values(usuario_id=None))
+    await db.execute(update(MovimentacaoEstoque).where(MovimentacaoEstoque.usuario_id == alvo.id).values(usuario_id=None))
+    await db.delete(alvo)
+    await db.commit()
+    await auditoria.registrar(
+        db,
+        acao="usuario.remover",
+        recurso="usuarios",
+        recurso_id=alvo.id,
+        detalhe=f"email={alvo.email} perfil={alvo.perfil.value}",
+        ip=cliente_ip(request),
+        usuario_id=usuario.id,
+    )
+    return None

@@ -17,6 +17,7 @@ export interface Produto {
   estoque_minimo: number
   ativo: boolean
   alerta_estoque: boolean
+  filial_id?: number | null
 }
 
 export interface Cliente {
@@ -37,6 +38,7 @@ export interface Pedido {
   id: number
   cliente_id: number
   vendedor_id: number
+  filial_id?: number | null
   status: StatusPedido
   total_centavos: number
   created_at: string

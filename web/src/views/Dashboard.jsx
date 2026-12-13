@@ -5,13 +5,14 @@ import { Kpi, Skeleton, Vazio, fmtMoeda } from '../ui'
 import { GraficoFundo } from '../art'
 import { ResponsiveContainer, AreaChart, Area, CartesianGrid, XAxis, YAxis, Tooltip, PieChart, Pie, Cell } from 'recharts'
 
-export default function Dashboard({ irPara }) {
+export default function Dashboard({ irPara, filialId }) {
   const [resumo, setResumo] = useState(null)
   const [porStatus, setPorStatus] = useState([])
   const [faturamentoSerie, setFaturamentoSerie] = useState([])
   const [erro, setErro] = useState('')
 
   useEffect(() => {
+    setResumo(null)
     Promise.all([
       api('/dashboard/resumo'),
       api('/dashboard/series'),
@@ -26,7 +27,7 @@ export default function Dashboard({ irPara }) {
           .reverse())
       })
       .catch((err) => setErro(err.message))
-  }, [])
+  }, [filialId])
 
   if (erro) return <Vazio icone={TriangleAlert} titulo="Não foi possível carregar o painel" sub={erro} />
 

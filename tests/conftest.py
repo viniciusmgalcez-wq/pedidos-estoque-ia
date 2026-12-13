@@ -10,8 +10,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.database import Base, get_db
+from app.filiais_svc import garantir_matriz
 from app.main import app
-from app.models import Cliente, Perfil, Produto, Usuario
+from app.models import Cliente, EstoqueFilial, Perfil, Produto, Usuario
 from app.auth import hash_senha
 import app.security as security_mod
 
@@ -52,7 +53,9 @@ async def limpar_tabelas(engine):
     async with engine.begin() as conn:
         await conn.execute(
             text(
-                "TRUNCATE auditoria_eventos, configuracoes_empresa, movimentacoes_estoque, itens_pedido, pedidos, produtos, clientes, usuarios, filiais RESTART IDENTITY CASCADE"
+                "TRUNCATE auditoria_eventos, configuracoes_empresa, movimentacoes_estoque, "
+                "estoques_filial, itens_pedido, pedidos, produtos, clientes, usuarios, filiais "
+                "RESTART IDENTITY CASCADE"
             )
         )
 
@@ -79,8 +82,16 @@ async def cliente_http(engine, limpar_tabelas):
 
 @pytest_asyncio.fixture
 async def usuarios(db):
+    matriz = await garantir_matriz(db)
+
     async def criar(perfil: Perfil, email: str, senha: str = "senha123") -> Usuario:
-        u = Usuario(nome=email.split("@")[0], email=email, senha_hash=hash_senha(senha), perfil=perfil)
+        u = Usuario(
+            nome=email.split("@")[0],
+            email=email,
+            senha_hash=hash_senha(senha),
+            perfil=perfil,
+            filial_id=matriz.id,
+        )
         db.add(u)
         await db.commit()
         await db.refresh(u)
@@ -113,8 +124,18 @@ def headers(tokens):
 
 @pytest_asyncio.fixture
 async def produto(db):
+    matriz = await garantir_matriz(db)
     p = Produto(sku="SKU-A", nome="Teclado", preco_centavos=15000, estoque_atual=5, estoque_minimo=2)
     db.add(p)
+    await db.flush()
+    db.add(
+        EstoqueFilial(
+            produto_id=p.id,
+            filial_id=matriz.id,
+            estoque_atual=5,
+            estoque_minimo=2,
+        )
+    )
     await db.commit()
     await db.refresh(p)
     return p

@@ -1,10 +1,11 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import select, update
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import auditoria
+from app import estoque_svc
 from app.auth import exige_perfil
 from app.database import get_db
 from app.filiais_svc import garantir_matriz
@@ -34,36 +35,53 @@ def _garantir_dono(pedido: Pedido, usuario: Usuario) -> None:
         raise HTTPException(status_code=404, detail="Pedido não encontrado")
 
 
+async def _resolver_filial(
+    db: AsyncSession,
+    filial_id: int | None,
+    x_filial_id: int | None,
+    usuario: Usuario,
+) -> Filial:
+    matriz = await garantir_matriz(db)
+    escolhida = filial_id or x_filial_id or usuario.filial_id or matriz.id
+    filial = await db.get(Filial, escolhida)
+    if filial is None or not filial.ativa:
+        raise HTTPException(status_code=404, detail="Filial não encontrada ou inativa")
+    return filial
+
+
 @router.get("", response_model=list[PedidoSaida])
 async def listar(
+    filial_id: int | None = Query(default=None),
+    x_filial_id: int | None = Header(default=None, alias="X-Filial-Id"),
     usuario: Usuario = _PEDIDO_ACESSO,
     db: AsyncSession = Depends(get_db),
 ):
-    stmt = select(Pedido).order_by(Pedido.created_at.desc(), Pedido.id.desc())
+    filial = await _resolver_filial(db, filial_id, x_filial_id, usuario)
+    stmt = (
+        select(Pedido)
+        .where(Pedido.filial_id == filial.id)
+        .order_by(Pedido.created_at.desc(), Pedido.id.desc())
+    )
     if usuario.perfil == Perfil.vendedor:
         stmt = stmt.where(Pedido.vendedor_id == usuario.id)
-    pedidos = (await db.execute(stmt)).unique().scalars().all()
-    return pedidos
+    return (await db.execute(stmt)).unique().scalars().all()
 
 
 @router.post("", response_model=PedidoSaida, status_code=201)
 async def criar_rascunho(
     dados: PedidoEntrada,
     request: Request,
+    x_filial_id: int | None = Header(default=None, alias="X-Filial-Id"),
     usuario: Usuario = _PEDIDO_ACESSO,
     db: AsyncSession = Depends(get_db),
 ):
     if await db.get(Cliente, dados.cliente_id) is None:
         raise HTTPException(status_code=404, detail="Cliente não encontrado")
 
-    matriz = await garantir_matriz(db)
-    filial_id = dados.filial_id or usuario.filial_id or matriz.id
-    filial = await db.get(Filial, filial_id)
-    if filial is None or not filial.ativa:
-        raise HTTPException(status_code=404, detail="Filial não encontrada ou inativa")
+    filial = await _resolver_filial(db, dados.filial_id, x_filial_id, usuario)
 
     # Preço vem SEMPRE do banco, nunca do payload.
-    pedido = Pedido(cliente_id=dados.cliente_id, vendedor_id=usuario.id, filial_id=filial_id)
+    pedido = Pedido(cliente_id=dados.cliente_id, vendedor_id=usuario.id, filial_id=filial.id)
     total = 0
     for item in dados.itens:
         produto = await db.get(Produto, item.produto_id)
@@ -91,7 +109,7 @@ async def criar_rascunho(
         acao="pedido.criar",
         recurso="pedidos",
         recurso_id=pedido.id,
-        detalhe=f"itens={len(dados.itens)} total={pedido.total_centavos}",
+        detalhe=f"itens={len(dados.itens)} total={pedido.total_centavos} filial={filial.codigo}",
         ip=cliente_ip(request),
         usuario_id=usuario.id,
     )
@@ -115,34 +133,42 @@ async def confirmar(
             detail=f"Pedido está '{pedido.status.value}', só rascunho pode ser confirmado",
         )
 
-    itens = (await db.execute(select(ItemPedido).where(ItemPedido.pedido_id == pedido.id))).scalars().all()
-    estoque_antes: dict[int, int] = {}
-    for item in itens:
-        produto = await db.get(Produto, item.produto_id)
-        if produto is not None:
-            estoque_antes[item.produto_id] = produto.estoque_atual
+    matriz = await garantir_matriz(db)
+    filial_id = pedido.filial_id or matriz.id
+    filial = await db.get(Filial, filial_id)
+    if filial is None or not filial.ativa:
+        raise HTTPException(status_code=409, detail="Filial do pedido inválida ou inativa")
 
-    # Baixa atômica: cada UPDATE só passa se houver estoque suficiente.
-    # Dois pedidos concorrentes no mesmo produto: um obtém rowcount=1, o outro 0 → rollback.
+    itens = (await db.execute(select(ItemPedido).where(ItemPedido.pedido_id == pedido.id))).scalars().all()
+    estoque_antes: dict[int, tuple[int, int]] = {}  # produto_id -> (atual, minimo)
+
+    # Baixa atômica por filial: UPDATE condicional em estoques_filial.
     try:
         for item in itens:
-            stmt = (
-                update(Produto)
-                .where(Produto.id == item.produto_id, Produto.estoque_atual >= item.quantidade)
-                .values(estoque_atual=Produto.estoque_atual - item.quantidade)
-                .returning(Produto.estoque_atual)
+            estoque = await estoque_svc.obter_ou_criar_estoque(
+                db, produto_id=item.produto_id, filial_id=filial_id
             )
-            saldo = (await db.execute(stmt)).scalar_one_or_none()
+            estoque_antes[item.produto_id] = (estoque.estoque_atual, estoque.estoque_minimo)
+            saldo = await estoque_svc.baixar_estoque_atomico(
+                db,
+                produto_id=item.produto_id,
+                filial_id=filial_id,
+                quantidade=item.quantidade,
+            )
             if saldo is None:
                 produto = await db.get(Produto, item.produto_id)
                 nome = produto.nome if produto else f"#{item.produto_id}"
                 raise HTTPException(
                     status_code=409,
-                    detail=f"Estoque insuficiente para '{nome}': pedido de {item.quantidade} não pôde ser atendido",
+                    detail=(
+                        f"Estoque insuficiente na filial {filial.codigo} para '{nome}': "
+                        f"pedido de {item.quantidade} não pôde ser atendido"
+                    ),
                 )
             db.add(
                 MovimentacaoEstoque(
                     produto_id=item.produto_id,
+                    filial_id=filial_id,
                     tipo=TipoMovimentacao.saida,
                     quantidade=item.quantidade,
                     saldo_apos=saldo,
@@ -151,6 +177,7 @@ async def confirmar(
                     usuario_id=usuario.id,
                 )
             )
+            await estoque_svc.sincronizar_produto_agregado(db, item.produto_id)
         pedido.status = StatusPedido.confirmado
         pedido.confirmed_at = datetime.now(timezone.utc)
         await db.commit()
@@ -167,7 +194,7 @@ async def confirmar(
         acao="pedido.confirmar",
         recurso="pedidos",
         recurso_id=pedido.id,
-        detalhe="baixa_estoque",
+        detalhe=f"baixa_estoque filial={filial.codigo}",
         ip=cliente_ip(request),
         usuario_id=usuario.id,
     )
@@ -178,11 +205,18 @@ async def confirmar(
         produto = await db.get(Produto, item.produto_id)
         if produto is None:
             continue
+        antes, minimo = estoque_antes.get(item.produto_id, (0, produto.estoque_minimo))
+        estoque = await estoque_svc.obter_ou_criar_estoque(
+            db, produto_id=item.produto_id, filial_id=filial_id
+        )
         await talvez_alertar_estoque(
             db,
             produto=produto,
-            estoque_antes=estoque_antes.get(item.produto_id, produto.estoque_atual + item.quantidade),
+            estoque_atual=estoque.estoque_atual,
+            estoque_minimo=estoque.estoque_minimo or minimo,
+            estoque_antes=antes,
             origem=f"confirmação do pedido #{pedido.id}",
+            unidade=filial.nome,
             usuario_id=usuario.id,
         )
     await talvez_alertar_pedido(
@@ -209,20 +243,22 @@ async def cancelar(
         raise HTTPException(status_code=409, detail="Pedido já está cancelado")
 
     if pedido.status == StatusPedido.confirmado:
+        matriz = await garantir_matriz(db)
+        filial_id = pedido.filial_id or matriz.id
         itens = (
             await db.execute(select(ItemPedido).where(ItemPedido.pedido_id == pedido.id))
         ).scalars().all()
         for item in itens:
-            stmt = (
-                update(Produto)
-                .where(Produto.id == item.produto_id)
-                .values(estoque_atual=Produto.estoque_atual + item.quantidade)
-                .returning(Produto.estoque_atual)
+            saldo = await estoque_svc.devolver_estoque(
+                db,
+                produto_id=item.produto_id,
+                filial_id=filial_id,
+                quantidade=item.quantidade,
             )
-            saldo = (await db.execute(stmt)).scalar_one()
             db.add(
                 MovimentacaoEstoque(
                     produto_id=item.produto_id,
+                    filial_id=filial_id,
                     tipo=TipoMovimentacao.entrada,
                     quantidade=item.quantidade,
                     saldo_apos=saldo,
@@ -231,6 +267,7 @@ async def cancelar(
                     usuario_id=usuario.id,
                 )
             )
+            await estoque_svc.sincronizar_produto_agregado(db, item.produto_id)
 
     pedido.status = StatusPedido.cancelado
     await db.commit()
@@ -240,7 +277,7 @@ async def cancelar(
         acao="pedido.cancelar",
         recurso="pedidos",
         recurso_id=pedido.id,
-        detalhe=f"status_anterior",
+        detalhe="status_anterior",
         ip=cliente_ip(request),
         usuario_id=usuario.id,
     )

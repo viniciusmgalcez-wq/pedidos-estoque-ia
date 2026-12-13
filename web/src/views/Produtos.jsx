@@ -6,7 +6,7 @@ import { ProductArt } from '../art'
 
 const PODE_EDITAR = ['admin', 'estoquista']
 
-export default function Produtos({ perfil }) {
+export default function Produtos({ perfil, filialId }) {
   const [produtos, setProdutos] = useState(null)
   const [busca, setBusca] = useState('')
   const [modal, setModal] = useState(false)
@@ -27,7 +27,7 @@ export default function Produtos({ perfil }) {
       setProdutos([])
     }
   }
-  useEffect(() => { carregar() }, [])
+  useEffect(() => { carregar() }, [filialId])
 
   async function criar(e) {
     e.preventDefault()

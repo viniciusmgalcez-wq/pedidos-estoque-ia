@@ -1,6 +1,7 @@
 import asyncio
 
 import pytest
+from sqlalchemy import select
 
 
 # ---------- Auth e permissões por perfil ----------
@@ -206,3 +207,67 @@ async def test_dashboard_resumo(cliente_http, headers, produto, cliente):
     series = (await cliente_http.get("/dashboard/series", headers=headers("admin"))).json()
     tipos = {s["tipo"] for s in series}
     assert "mais_vendidos" in tipos or series[0]["tipo"] == "mais_vendidos"
+
+
+# ---------- Gestão de usuários: criação e remoção ----------
+
+
+@pytest.mark.asyncio
+async def test_criar_usuario_aceita_dominio_local_e_rejeita_invalido(cliente_http, headers):
+    resp = await cliente_http.post(
+        "/auth/usuarios",
+        json={"nome": "Local", "email": "local@teste", "senha": "senha12345", "perfil": "estoquista"},
+        headers=headers("admin"),
+    )
+    assert resp.status_code == 201, resp.text
+    resp = await cliente_http.post(
+        "/auth/usuarios",
+        json={"nome": "Ruim", "email": "@local", "senha": "senha12345", "perfil": "estoquista"},
+        headers=headers("admin"),
+    )
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == "E-mail inválido. Use o formato nome@dominio (ex.: ana@empresa.com)"
+
+
+@pytest.mark.asyncio
+async def test_remover_usuario_sem_pedidos(cliente_http, headers, db):
+    resp = await cliente_http.post(
+        "/auth/usuarios",
+        json={"nome": "Efemero", "email": "efemero@teste", "senha": "senha12345", "perfil": "vendedor"},
+        headers=headers("admin"),
+    )
+    assert resp.status_code == 201
+    uid = resp.json()["id"]
+    assert (await cliente_http.delete(f"/auth/usuarios/{uid}", headers=headers("admin"))).status_code == 204
+    # login deixa de existir
+    resp = await cliente_http.post("/auth/login", json={"email": "efemero@teste", "senha": "senha12345"})
+    assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_remover_usuario_com_pedidos_bloqueado(cliente_http, headers, db):
+    from sqlalchemy import select
+
+    from app.models import Cliente, Pedido, Produto, StatusPedido, Usuario
+
+    prod = Produto(sku="REM-1", nome="Produto", preco_centavos=100, estoque_atual=10, estoque_minimo=1)
+    cli = Cliente(nome="Cliente", documento="00000000000")
+    db.add_all([prod, cli])
+    await db.commit()
+    vid = (await db.execute(select(Usuario).where(Usuario.email == "vendedor@teste"))).scalar_one().id
+    db.add(Pedido(cliente_id=cli.id, vendedor_id=vid, status=StatusPedido.rascunho))
+    await db.commit()
+    resp = await cliente_http.delete(f"/auth/usuarios/{vid}", headers=headers("admin"))
+    assert resp.status_code == 409
+    assert "pedidos no histórico" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_remover_proprio_acesso_e_ultimo_admin(cliente_http, headers, tokens):
+    # auto-remoção: descobre o próprio id via /auth/me
+    me = (await cliente_http.get("/auth/me", headers=headers("admin"))).json()
+    resp = await cliente_http.delete(f"/auth/usuarios/{me['id']}", headers=headers("admin"))
+    assert resp.status_code == 400
+    # não-admin não pode remover ninguém
+    resp = await cliente_http.delete(f"/auth/usuarios/{me['id']}", headers=headers("vendedor"))
+    assert resp.status_code == 403
