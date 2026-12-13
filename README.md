@@ -1,0 +1,138 @@
+# Pedidos & Estoque IA
+
+Sistema web de pedidos e controle de estoque com assistente de dados por IA — construído como MVP corporativo com foco em segurança: baixa atômica de estoque, pedidos concorrentes seguros, auditoria completa e consultas SQL **somente leitura** geradas por LLM.
+
+![Stack](https://img.shields.io/badge/FastAPI-Backend-009485) ![React](https://img.shields.io/badge/React%2019-Frontend-61dafb) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Database-336791)
+
+## Funcionalidades
+
+- **Dashboard** — faturamento, pedidos confirmados, alertas de estoque e gráficos de vendas.
+- **Pedidos** — carrinho com múltiplos produtos, rascunho → confirmação com baixa atômica do estoque (transação + `saldo_apos` no ledger), cancelamento.
+- **Estoque** — movimentações de entrada/saída com histórico completo (`movimentacoes_estoque`), alertas de mínimo, exportação.
+- **Produtos / Clientes** — CRUD com validação de schemas e controle de permissão.
+- **Assistente de IA** — pergunte em português; a LLM gera um `SELECT` que passa por um validador de segurança antes de executar num papel **somente leitura** do banco. Templates prontos cobrem perguntas comuns quando a LLM está indisponível.
+- **Acessos** — administração de usuários, perfis e redefinição de senha (admin).
+- **Auditoria** — registro de eventos sensíveis (login, SQL bloqueado, movimentações, alterações).
+- **Mensageria** — alertas de estoque via Telegram.
+- **Multi-filial** — filiais com unidade matriz garantida no startup.
+- **Tema claro/escuro** com alternância persistida.
+
+## Stack
+
+| Camada | Tecnologias |
+|---|---|
+| Backend | Python 3.13, FastAPI, SQLAlchemy 2 (async), asyncpg, Alembic, JWT (python-jose), bcrypt |
+| Banco | PostgreSQL |
+| Frontend | React 19, Vite, Tailwind CSS 4, React Router 7, Recharts, oxlint |
+| IA | OpenRouter (modelos gratuitos), fallback por templates |
+
+## Permissões
+
+| Recurso | Admin | Vendedor | Estoquista |
+|---|:---:|:---:|:---:|
+| Dashboard, estoque, produtos (leitura) | ✔ | ✔ | ✔ |
+| Criar/editar produtos e movimentar estoque | ✔ | — | ✔ |
+| Pedidos | ✔ (todos) | ✔ (somente os próprios) | — |
+| Clientes (escrita) | ✔ | ✔ | — |
+| Acessos, auditoria, configurações, Telegram | ✔ | — | — |
+| Assistente de IA | ✔ | ✔ | ✔ |
+
+Acessos diretos por URL a telas sem permissão exibem mensagem de restrição, e a API responde `403` — a autorização é aplicada no backend, não só no menu.
+
+## Como rodar
+
+Pré-requisitos: Python 3.13+ com [uv](https://docs.astral.sh/uv/), Node.js 20+, PostgreSQL.
+
+```bash
+# 1. Banco
+createdb app
+createuser app --superuser  # ambiente de desenvolvimento
+
+# 2. Backend
+cp .env.example .env        # ajuste DATABASE_URL e JWT_SECRET
+uv sync
+uv run alembic upgrade head
+
+# 3. Frontend
+cd web && npm install
+```
+
+Em terminais separados:
+
+```bash
+uv run uvicorn app.main:app --reload --port 8000   # API em http://localhost:8000
+cd web && npm run dev                              # App em http://localhost:5173
+```
+
+Na primeira inicialização a API cria o admin automaticamente. Para popular dados de demonstração (empresa de manufatura com ~4 meses de histórico):
+
+```bash
+uv run python scripts/seed_manufatura.py
+```
+
+### Usuários de demonstração (após o seed)
+
+| Usuário | Senha | Perfil |
+|---|---|---|
+| `admin@local` | `admin123` | Admin |
+| `vendedor@local` | `vendedor123` | Vendedor (Marina Duarte) |
+| `estoquista@local` | `estoque123` | Estoquista (Elzo Prado) |
+
+## Assistente de IA
+
+O assistente traduz perguntas em português para SQL que é executado com papel somente leitura (`ASSISTENTE_DB_URL`). Pipeline:
+
+1. LLM (OpenRouter) gera o rascunho do SQL.
+2. `app/assistente/validador.py` bloqueia qualquer coisa que não seja um único `SELECT` com `LIMIT`, restrito às tabelas do domínio e sem palavras-chave de escrita/DDL.
+3. Execução no papel `leitor` — mesmo que o validador falhe, o banco nega escrita.
+
+Sem `OPENROUTER_API_KEY` (ou com a cota diária do plano gratuito esgotada), perguntas comuns — mais vendidos, estoque baixo, faturamento, clientes — continuam respondidas por templates locais.
+
+## Variáveis de ambiente
+
+Veja `.env.example`. Principais:
+
+| Variável | Descrição |
+|---|---|
+| `DATABASE_URL` | Conexão asyncpg da API |
+| `JWT_SECRET` / `JWT_ALG` / `JWT_EXPIRA_MIN` | Assinatura e validade dos tokens |
+| `ADMIN_SENHA_INICIAL` | Senha do admin criado no primeiro startup |
+| `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | LLM do assistente (aceita modelos `:free`) |
+| `ASSISTENTE_DB_URL` | Conexão somente leitura usada pelo assistente |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Alertas de estoque via Telegram |
+| `CORS_ORIGINS` | Origens permitidas do frontend |
+
+## Testes
+
+```bash
+uv run pytest                 # suíte da API (auth, permissões, assistente, filiais, telegram)
+cd web && npm run lint        # oxlint
+cd web && npm run build       # build de produção
+```
+
+## Estrutura
+
+```
+app/
+├── main.py            # FastAPI, CORS, rate limit, security headers
+├── routers/           # auth, produtos, clientes, pedidos, dashboard,
+│                      # assistente, configuracoes, filiais, auditoria, mensageria
+├── schemas/           # validação Pydantic
+├── assistente/        # validador de SQL, fallback por templates, execução
+├── models.py          # modelos SQLAlchemy
+├── database.py        # engine async + sessões
+└── security.py        # rate limit, headers de segurança
+web/
+└── src/views/         # uma tela por domínio (Dashboard, Pedidos, Estoque, ...)
+alembic/               # migrações
+scripts/               # seed de demonstração
+tests/                 # pytest + teste funcional end-to-end
+```
+
+## Segurança
+
+- Senhas com bcrypt, sessão via JWT com expiração curta.
+- Rate limiting por IP no login e nas rotas sensíveis.
+- Security headers via middleware.
+- SQL do assistente: validação em camada + papel `leitor` no PostgreSQL.
+- Auditoria de eventos sensíveis.
