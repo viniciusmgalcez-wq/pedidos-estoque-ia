@@ -1,0 +1,117 @@
+import enum
+from datetime import datetime
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base
+
+
+class Perfil(str, enum.Enum):
+    admin = "admin"
+    vendedor = "vendedor"
+    estoquista = "estoquista"
+
+
+class StatusPedido(str, enum.Enum):
+    rascunho = "rascunho"
+    confirmado = "confirmado"
+    cancelado = "cancelado"
+
+
+class TipoMovimentacao(str, enum.Enum):
+    entrada = "entrada"
+    saida = "saida"
+    ajuste = "ajuste"
+
+
+class Usuario(Base):
+    __tablename__ = "usuarios"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    nome: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(180), unique=True)
+    senha_hash: Mapped[str] = mapped_column(String(255))
+    perfil: Mapped[Perfil] = mapped_column(Enum(Perfil, name="perfil_enum"))
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Produto(Base):
+    __tablename__ = "produtos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sku: Mapped[str] = mapped_column(String(40), unique=True)
+    nome: Mapped[str] = mapped_column(String(160))
+    preco_centavos: Mapped[int] = mapped_column(Integer)
+    estoque_atual: Mapped[int] = mapped_column(Integer, default=0)
+    estoque_minimo: Mapped[int] = mapped_column(Integer, default=0)
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Cliente(Base):
+    __tablename__ = "clientes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    nome: Mapped[str] = mapped_column(String(160))
+    documento: Mapped[str] = mapped_column(String(20), unique=True)
+    email: Mapped[str] = mapped_column(String(180), default="")
+    telefone: Mapped[str] = mapped_column(String(30), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Pedido(Base):
+    __tablename__ = "pedidos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    cliente_id: Mapped[int] = mapped_column(ForeignKey("clientes.id"))
+    vendedor_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    status: Mapped[StatusPedido] = mapped_column(
+        Enum(StatusPedido, name="status_pedido_enum"), default=StatusPedido.rascunho
+    )
+    total_centavos: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    itens: Mapped[list["ItemPedido"]] = relationship(back_populates="pedido", lazy="selectin")
+
+
+class ItemPedido(Base):
+    __tablename__ = "itens_pedido"
+    __table_args__ = (UniqueConstraint("pedido_id", "produto_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    pedido_id: Mapped[int] = mapped_column(ForeignKey("pedidos.id"))
+    produto_id: Mapped[int] = mapped_column(ForeignKey("produtos.id"))
+    quantidade: Mapped[int] = mapped_column(Integer)
+    preco_unitario_centavos: Mapped[int] = mapped_column(Integer)
+
+    pedido: Mapped[Pedido] = relationship(back_populates="itens")
+    produto: Mapped[Produto] = relationship(lazy="selectin")
+
+
+class MovimentacaoEstoque(Base):
+    __tablename__ = "movimentacoes_estoque"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    produto_id: Mapped[int] = mapped_column(ForeignKey("produtos.id"))
+    tipo: Mapped[TipoMovimentacao] = mapped_column(Enum(TipoMovimentacao, name="tipo_mov_enum"))
+    quantidade: Mapped[int] = mapped_column(Integer)
+    saldo_apos: Mapped[int] = mapped_column(Integer)
+    origem_tipo: Mapped[str] = mapped_column(String(40), default="manual")
+    origem_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
