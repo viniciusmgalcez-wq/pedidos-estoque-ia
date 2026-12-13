@@ -20,7 +20,7 @@ TABELAS_PERMITIDAS = {
     "pedidos",
     "itens_pedido",
     "movimentacoes_estoque",
-    "usuarios",
+    # usuarios propositalmente fora: evita vazamento de email/senha_hash via LLM
 }
 
 PALAVRAS_PROIBIDAS = {
@@ -67,9 +67,7 @@ Tabelas (PostgreSQL):
 - pedidos(id, cliente_id -> clientes.id, vendedor_id -> usuarios.id, status ('rascunho'|'confirmado'|'cancelado'), total_centavos, created_at, confirmed_at)
 - itens_pedido(id, pedido_id -> pedidos.id, produto_id -> produtos.id, quantidade, preco_unitario_centavos)
 - movimentacoes_estoque(id, produto_id -> produtos.id, tipo ('entrada'|'saida'|'ajuste'), quantidade, saldo_apos, origem_tipo, origem_id, usuario_id, created_at)
-- usuarios(id, nome, email, perfil, ativo)
-
-Regras: gere APENAS uma instrução SELECT válida em PostgreSQL, sem ';', sem subconsultas em tabelas fora da lista, com LIMIT no máximo 200. Valores monetários estão em centavos.
+Regras: gere APENAS uma instrução SELECT válida em PostgreSQL, sem ';', sem subconsultas em tabelas fora da lista, com LIMIT no máximo 200. Valores monetários estão em centavos. Nunca consulte a tabela usuarios.
 """
 
 

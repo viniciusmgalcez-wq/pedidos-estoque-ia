@@ -1,12 +1,14 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import auditoria
 from app.auth import exige_perfil, get_usuario_atual
 from app.database import get_db
 from app.models import MovimentacaoEstoque, Perfil, Produto, TipoMovimentacao, Usuario
 from app.schemas.dashboard import MovimentacaoSaida
 from app.schemas.produto import MovimentacaoEntrada, ProdutoAtualizacao, ProdutoEntrada, ProdutoSaida
+from app.security import cliente_ip
 
 router = APIRouter(prefix="/produtos", tags=["produtos"])
 
@@ -91,6 +93,7 @@ async def atualizar(
 async def movimentar(
     produto_id: int,
     dados: MovimentacaoEntrada,
+    request: Request,
     usuario: Usuario = Depends(exige_perfil(Perfil.admin, Perfil.estoquista)),
     db: AsyncSession = Depends(get_db),
 ):
@@ -102,6 +105,7 @@ async def movimentar(
     if produto is None:
         raise HTTPException(status_code=404, detail="Produto não encontrado")
 
+    estoque_antes = produto.estoque_atual
     if dados.tipo == "entrada":
         produto.estoque_atual += dados.quantidade
     elif dados.tipo == "saida":
@@ -126,6 +130,24 @@ async def movimentar(
     )
     await db.commit()
     await db.refresh(produto)
+    await auditoria.registrar(
+        db,
+        acao="estoque.movimentar",
+        recurso="produtos",
+        recurso_id=produto.id,
+        detalhe=f"{dados.tipo}:{dados.quantidade}",
+        ip=cliente_ip(request),
+        usuario_id=usuario.id,
+    )
+    from app.mensageria.alertas import talvez_alertar_estoque
+
+    await talvez_alertar_estoque(
+        db,
+        produto=produto,
+        estoque_antes=estoque_antes,
+        origem=f"movimentação {dados.tipo}",
+        usuario_id=usuario.id,
+    )
     return _to_saida(produto)
 
 

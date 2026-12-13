@@ -1,3 +1,7 @@
+import os
+
+# Rate limit global atrapalharia a suíte (muitos logins no mesmo IP).
+os.environ["RATE_LIMIT_DISABLED"] = "1"
 
 import pytest
 import pytest_asyncio
@@ -9,6 +13,10 @@ from app.database import Base, get_db
 from app.main import app
 from app.models import Cliente, Perfil, Produto, Usuario
 from app.auth import hash_senha
+import app.security as security_mod
+
+security_mod.RATE_LIMIT_DISABLED = True
+security_mod.rate_limiter.reset()
 
 DB_TESTE = "postgresql+asyncpg://app:app@localhost:5432/app_test"
 
@@ -44,7 +52,7 @@ async def limpar_tabelas(engine):
     async with engine.begin() as conn:
         await conn.execute(
             text(
-                "TRUNCATE movimentacoes_estoque, itens_pedido, pedidos, produtos, clientes, usuarios RESTART IDENTITY CASCADE"
+                "TRUNCATE auditoria_eventos, configuracoes_empresa, movimentacoes_estoque, itens_pedido, pedidos, produtos, clientes, usuarios RESTART IDENTITY CASCADE"
             )
         )
 

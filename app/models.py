@@ -115,3 +115,36 @@ class MovimentacaoEstoque(Base):
     origem_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AuditoriaEvento(Base):
+    """Trilha de auditoria corporativa (quem fez o quê)."""
+
+    __tablename__ = "auditoria_eventos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    acao: Mapped[str] = mapped_column(String(80))
+    recurso: Mapped[str] = mapped_column(String(80), default="")
+    recurso_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    detalhe: Mapped[str] = mapped_column(String(500), default="")
+    sucesso: Mapped[bool] = mapped_column(Boolean, default=True)
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ConfiguracaoEmpresa(Base):
+    """Preferências da unidade (singleton lógico: id=1)."""
+
+    __tablename__ = "configuracoes_empresa"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    empresa_nome: Mapped[str] = mapped_column(String(160), default="Pedidos & Estoque")
+    unidade_nome: Mapped[str] = mapped_column(String(120), default="Matriz")
+    alertas_estoque: Mapped[bool] = mapped_column(Boolean, default=True)
+    exigir_confirmacao_cancelamento: Mapped[bool] = mapped_column(Boolean, default=True)
+    telegram_alertas_estoque: Mapped[bool] = mapped_column(Boolean, default=True)
+    telegram_alertas_pedidos: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

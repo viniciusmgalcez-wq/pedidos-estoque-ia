@@ -1,10 +1,11 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import exige_perfil, get_usuario_atual
+from app import auditoria
+from app.auth import exige_perfil
 from app.database import get_db
 from app.models import (
     Cliente,
@@ -18,10 +19,17 @@ from app.models import (
     Usuario,
 )
 from app.schemas.pedido import PedidoEntrada, PedidoSaida
+from app.security import cliente_ip
 
 router = APIRouter(prefix="/pedidos", tags=["pedidos"])
 
 _PEDIDO_ACESSO = Depends(exige_perfil(Perfil.admin, Perfil.vendedor))
+
+
+def _garantir_dono(pedido: Pedido, usuario: Usuario) -> None:
+    """Vendedor só age nos próprios pedidos (anti-IDOR). Admin vê todos."""
+    if usuario.perfil == Perfil.vendedor and pedido.vendedor_id != usuario.id:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado")
 
 
 @router.get("", response_model=list[PedidoSaida])
@@ -39,6 +47,7 @@ async def listar(
 @router.post("", response_model=PedidoSaida, status_code=201)
 async def criar_rascunho(
     dados: PedidoEntrada,
+    request: Request,
     usuario: Usuario = _PEDIDO_ACESSO,
     db: AsyncSession = Depends(get_db),
 ):
@@ -69,18 +78,29 @@ async def criar_rascunho(
     await db.commit()
     await db.refresh(pedido)
     await db.refresh(pedido, attribute_names=["itens"])
+    await auditoria.registrar(
+        db,
+        acao="pedido.criar",
+        recurso="pedidos",
+        recurso_id=pedido.id,
+        detalhe=f"itens={len(dados.itens)} total={pedido.total_centavos}",
+        ip=cliente_ip(request),
+        usuario_id=usuario.id,
+    )
     return pedido
 
 
 @router.post("/{pedido_id}/confirmar", response_model=PedidoSaida)
 async def confirmar(
     pedido_id: int,
+    request: Request,
     usuario: Usuario = _PEDIDO_ACESSO,
     db: AsyncSession = Depends(get_db),
 ):
     pedido = await db.get(Pedido, pedido_id)
     if pedido is None:
         raise HTTPException(status_code=404, detail="Pedido não encontrado")
+    _garantir_dono(pedido, usuario)
     if pedido.status != StatusPedido.rascunho:
         raise HTTPException(
             status_code=409,
@@ -88,6 +108,11 @@ async def confirmar(
         )
 
     itens = (await db.execute(select(ItemPedido).where(ItemPedido.pedido_id == pedido.id))).scalars().all()
+    estoque_antes: dict[int, int] = {}
+    for item in itens:
+        produto = await db.get(Produto, item.produto_id)
+        if produto is not None:
+            estoque_antes[item.produto_id] = produto.estoque_atual
 
     # Baixa atômica: cada UPDATE só passa se houver estoque suficiente.
     # Dois pedidos concorrentes no mesmo produto: um obtém rowcount=1, o outro 0 → rollback.
@@ -129,18 +154,49 @@ async def confirmar(
         raise HTTPException(status_code=500, detail="Falha ao confirmar pedido")
 
     await db.refresh(pedido, attribute_names=["itens"])
+    await auditoria.registrar(
+        db,
+        acao="pedido.confirmar",
+        recurso="pedidos",
+        recurso_id=pedido.id,
+        detalhe="baixa_estoque",
+        ip=cliente_ip(request),
+        usuario_id=usuario.id,
+    )
+
+    from app.mensageria.alertas import talvez_alertar_estoque, talvez_alertar_pedido
+
+    for item in itens:
+        produto = await db.get(Produto, item.produto_id)
+        if produto is None:
+            continue
+        await talvez_alertar_estoque(
+            db,
+            produto=produto,
+            estoque_antes=estoque_antes.get(item.produto_id, produto.estoque_atual + item.quantidade),
+            origem=f"confirmação do pedido #{pedido.id}",
+            usuario_id=usuario.id,
+        )
+    await talvez_alertar_pedido(
+        db,
+        pedido=pedido,
+        itens=itens,
+        usuario_id=usuario.id,
+    )
     return pedido
 
 
 @router.post("/{pedido_id}/cancelar", response_model=PedidoSaida)
 async def cancelar(
     pedido_id: int,
+    request: Request,
     usuario: Usuario = _PEDIDO_ACESSO,
     db: AsyncSession = Depends(get_db),
 ):
     pedido = await db.get(Pedido, pedido_id)
     if pedido is None:
         raise HTTPException(status_code=404, detail="Pedido não encontrado")
+    _garantir_dono(pedido, usuario)
     if pedido.status == StatusPedido.cancelado:
         raise HTTPException(status_code=409, detail="Pedido já está cancelado")
 
@@ -171,4 +227,13 @@ async def cancelar(
     pedido.status = StatusPedido.cancelado
     await db.commit()
     await db.refresh(pedido, attribute_names=["itens"])
+    await auditoria.registrar(
+        db,
+        acao="pedido.cancelar",
+        recurso="pedidos",
+        recurso_id=pedido.id,
+        detalhe=f"status_anterior",
+        ip=cliente_ip(request),
+        usuario_id=usuario.id,
+    )
     return pedido

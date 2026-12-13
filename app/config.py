@@ -9,12 +9,16 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://app:app@localhost:5432/app"
     jwt_secret: str = "troque-este-segredo-em-producao"
     jwt_alg: str = "HS256"
-    jwt_expira_min: int = 480
+    jwt_expira_min: int = 120
+    cors_origins: str = "http://127.0.0.1:5173,http://localhost:5173"
     # Assistente (fase 2)
     openrouter_api_key: str = ""
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     openrouter_model: str = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
     assistente_db_url: str = "postgresql://leitor:leitor@localhost:5432/app"
+    # Mensageria Telegram
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
 
 
 @lru_cache

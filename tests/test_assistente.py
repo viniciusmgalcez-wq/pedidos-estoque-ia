@@ -19,6 +19,7 @@ from app.assistente.validador import SQLError, validar_sql
         "SELECT * FROM information_schema.tables",
         "SELECT * FROM pg_shadow",
         "SELECT * FROM tabela_desconhecida",
+        "SELECT email, senha_hash FROM usuarios",
         "WITH x AS (SELECT 1) SELECT * FROM x",
         "SELECT * FROM produtos UNION SELECT table_name FROM information_schema.tables",
         "",

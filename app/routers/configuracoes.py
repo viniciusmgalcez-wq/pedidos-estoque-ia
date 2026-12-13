@@ -1,0 +1,178 @@
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app import auditoria
+from app import auth as auth_service
+from app.auth import exige_perfil
+from app.database import get_db
+from app.models import ConfiguracaoEmpresa, Perfil, Usuario
+from app.schemas.auth import UsuarioCriacao, UsuarioSaida
+from app.mensageria import telegram
+from app.schemas.configuracao import ConfiguracaoAtualizacao, ConfiguracaoSaida, UsuarioAtualizacao
+from app.security import cliente_ip
+
+router = APIRouter(prefix="/configuracoes", tags=["configuracoes"])
+
+
+async def _obter_ou_criar(db: AsyncSession) -> ConfiguracaoEmpresa:
+    cfg = await db.get(ConfiguracaoEmpresa, 1)
+    if cfg is None:
+        cfg = ConfiguracaoEmpresa(id=1)
+        db.add(cfg)
+        await db.commit()
+        await db.refresh(cfg)
+    return cfg
+
+
+def _cfg_saida(cfg: ConfiguracaoEmpresa) -> ConfiguracaoSaida:
+    return ConfiguracaoSaida(
+        empresa_nome=cfg.empresa_nome,
+        unidade_nome=cfg.unidade_nome,
+        alertas_estoque=cfg.alertas_estoque,
+        exigir_confirmacao_cancelamento=cfg.exigir_confirmacao_cancelamento,
+        telegram_alertas_estoque=cfg.telegram_alertas_estoque,
+        telegram_alertas_pedidos=cfg.telegram_alertas_pedidos,
+        telegram_configurado=telegram.telegram_configurado(),
+    )
+
+
+async def _contar_admins_ativos(db: AsyncSession) -> int:
+    stmt = select(func.count()).select_from(Usuario).where(
+        Usuario.perfil == Perfil.admin,
+        Usuario.ativo.is_(True),
+    )
+    return int((await db.execute(stmt)).scalar_one())
+
+
+@router.get("", response_model=ConfiguracaoSaida)
+async def ler(
+    _: Usuario = Depends(exige_perfil(Perfil.admin)),
+    db: AsyncSession = Depends(get_db),
+):
+    return _cfg_saida(await _obter_ou_criar(db))
+
+
+@router.patch("", response_model=ConfiguracaoSaida)
+async def atualizar(
+    dados: ConfiguracaoAtualizacao,
+    request: Request,
+    usuario: Usuario = Depends(exige_perfil(Perfil.admin)),
+    db: AsyncSession = Depends(get_db),
+):
+    cfg = await _obter_ou_criar(db)
+    mudancas = dados.model_dump(exclude_unset=True)
+    for campo, valor in mudancas.items():
+        setattr(cfg, campo, valor)
+    await db.commit()
+    await db.refresh(cfg)
+    await auditoria.registrar(
+        db,
+        acao="config.atualizar",
+        recurso="configuracoes_empresa",
+        recurso_id=1,
+        detalhe=", ".join(mudancas.keys()),
+        ip=cliente_ip(request),
+        usuario_id=usuario.id,
+    )
+    return _cfg_saida(cfg)
+
+
+@router.get("/usuarios", response_model=list[UsuarioSaida])
+async def listar_usuarios(
+    _: Usuario = Depends(exige_perfil(Perfil.admin)),
+    db: AsyncSession = Depends(get_db),
+):
+    stmt = select(Usuario).order_by(Usuario.nome)
+    return (await db.execute(stmt)).scalars().all()
+
+
+@router.post("/usuarios", response_model=UsuarioSaida, status_code=201)
+async def criar_usuario(
+    dados: UsuarioCriacao,
+    request: Request,
+    admin: Usuario = Depends(exige_perfil(Perfil.admin)),
+    db: AsyncSession = Depends(get_db),
+):
+    if dados.perfil not in (p.value for p in Perfil):
+        raise HTTPException(status_code=422, detail="Perfil inválido (admin | vendedor | estoquista)")
+    existe = await db.execute(select(Usuario).where(Usuario.email == dados.email))
+    if existe.scalar_one_or_none() is not None:
+        raise HTTPException(status_code=409, detail=f"Email '{dados.email}' já cadastrado")
+    novo = Usuario(
+        nome=dados.nome.strip(),
+        email=str(dados.email).lower(),
+        senha_hash=auth_service.hash_senha(dados.senha),
+        perfil=Perfil(dados.perfil),
+    )
+    db.add(novo)
+    await db.commit()
+    await db.refresh(novo)
+    await auditoria.registrar(
+        db,
+        acao="usuario.criar",
+        recurso="usuarios",
+        recurso_id=novo.id,
+        detalhe=f"perfil={novo.perfil.value}",
+        ip=cliente_ip(request),
+        usuario_id=admin.id,
+    )
+    return novo
+
+
+@router.patch("/usuarios/{usuario_id}", response_model=UsuarioSaida)
+async def atualizar_usuario(
+    usuario_id: int,
+    dados: UsuarioAtualizacao,
+    request: Request,
+    admin: Usuario = Depends(exige_perfil(Perfil.admin)),
+    db: AsyncSession = Depends(get_db),
+):
+    alvo = await db.get(Usuario, usuario_id)
+    if alvo is None:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+    if alvo.id == admin.id and dados.ativo is False:
+        raise HTTPException(status_code=409, detail="Não é possível desativar a si mesmo")
+
+    mudancas = dados.model_dump(exclude_unset=True)
+    senha_nova = mudancas.pop("senha", None)
+
+    # Protege o último admin ativo
+    virando_nao_admin = (
+        "perfil" in mudancas
+        and mudancas["perfil"] != Perfil.admin.value
+        and alvo.perfil == Perfil.admin
+        and alvo.ativo
+    )
+    desativando_admin = dados.ativo is False and alvo.perfil == Perfil.admin and alvo.ativo
+    if virando_nao_admin or desativando_admin:
+        if await _contar_admins_ativos(db) <= 1:
+            raise HTTPException(
+                status_code=409,
+                detail="Não é possível remover ou desativar o último administrador ativo",
+            )
+
+    if "perfil" in mudancas:
+        if mudancas["perfil"] not in (p.value for p in Perfil):
+            raise HTTPException(status_code=422, detail="Perfil inválido")
+        alvo.perfil = Perfil(mudancas.pop("perfil"))
+
+    if senha_nova is not None:
+        alvo.senha_hash = auth_service.hash_senha(senha_nova)
+
+    for campo, valor in mudancas.items():
+        setattr(alvo, campo, valor)
+
+    await db.commit()
+    await db.refresh(alvo)
+    campos = list(dados.model_dump(exclude_unset=True).keys())
+    await auditoria.registrar(
+        db,
+        acao="usuario.atualizar",
+        recurso="usuarios",
+        recurso_id=alvo.id,
+        detalhe=f"campos={campos}",
+        ip=cliente_ip(request),
+        usuario_id=admin.id,
+    )
+    return alvo
