@@ -19,6 +19,7 @@ class UsuarioSaida(BaseModel):
     email: str
     perfil: str
     ativo: bool
+    filial_id: int | None = None
     created_at: datetime | None = None
 
     model_config = {"from_attributes": True}
@@ -29,6 +30,7 @@ class UsuarioCriacao(BaseModel):
     email: EmailStr
     senha: str = Field(min_length=8, max_length=128)
     perfil: str  # admin | vendedor | estoquista
+    filial_id: int | None = None
 
 
 class AlterarSenhaEntrada(BaseModel):

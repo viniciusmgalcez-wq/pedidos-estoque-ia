@@ -17,6 +17,7 @@ class ItemPedidoEntrada(BaseModel):
 
 class PedidoEntrada(BaseModel):
     cliente_id: int
+    filial_id: int | None = None
     itens: list[ItemPedidoEntrada]
 
     @field_validator("itens")
@@ -42,6 +43,7 @@ class PedidoSaida(BaseModel):
     id: int
     cliente_id: int
     vendedor_id: int
+    filial_id: int | None = None
     status: str
     total_centavos: int
     created_at: datetime

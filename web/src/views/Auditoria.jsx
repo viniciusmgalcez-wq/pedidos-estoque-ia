@@ -20,6 +20,9 @@ const ACOES = {
   'telegram.alerta_falha': 'Falha Telegram (estoque)',
   'telegram.pedido': 'Telegram (pedido)',
   'telegram.pedido_falha': 'Falha Telegram (pedido)',
+  'filial.criar': 'Filial criada',
+  'filial.atualizar': 'Filial atualizada',
+  'filial.desativar': 'Filial desativada',
 }
 
 export default function Auditoria({ perfil }) {

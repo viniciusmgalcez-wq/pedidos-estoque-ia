@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, NavLink, Route, Routes, Navigate, useNavigate } from 'react-router-dom'
 import { LayoutDashboard, Package, ReceiptText, Users, Sparkles, Settings, Boxes, LogOut, Menu, X, Bell, Building2, TriangleAlert, CircleCheck, ScrollText, KeyRound, UserRound } from 'lucide-react'
-import { api, limparSessao, usuario } from './api.js'
+import { api, limparSessao, usuario, filialAtivaId, definirFilialAtiva } from './api.js'
 import { ThemeProvider, ThemeToggle, ToastProvider } from './ui'
 import { OndasFundo } from './art'
 import Login from './views/Login'
@@ -15,6 +15,7 @@ import Configuracoes from './views/Configuracoes'
 import Auditoria from './views/Auditoria'
 import Acessos from './views/Acessos'
 import Conta from './views/Conta'
+import Filiais from './views/Filiais'
 
 const NAV = [
   { id: 'painel', caminho: '/dashboard', rotulo: 'Dashboard', icone: LayoutDashboard, perfis: ['admin', 'vendedor', 'estoquista'] },
@@ -23,6 +24,7 @@ const NAV = [
   { id: 'pedidos', caminho: '/pedidos', rotulo: 'Pedidos', icone: ReceiptText, perfis: ['admin', 'vendedor'] },
   { id: 'clientes', caminho: '/clientes', rotulo: 'Clientes', icone: Users, perfis: ['admin', 'vendedor'] },
   { id: 'assistente', caminho: '/assistente', rotulo: 'Assistente de IA', icone: Sparkles, perfis: ['admin', 'vendedor', 'estoquista'] },
+  { id: 'filiais', caminho: '/filiais', rotulo: 'Filiais', icone: Building2, perfis: ['admin'] },
   { id: 'acessos', caminho: '/acessos', rotulo: 'Acessos', icone: KeyRound, perfis: ['admin'] },
   { id: 'auditoria', caminho: '/auditoria', rotulo: 'Auditoria', icone: ScrollText, perfis: ['admin'] },
   { id: 'configuracoes', caminho: '/configuracoes', rotulo: 'Configurações', icone: Settings, perfis: ['admin'] },
@@ -35,17 +37,35 @@ function Shell() {
   const [notificacoes, setNotificacoes] = useState(null)
   const [carregandoNotificacoes, setCarregandoNotificacoes] = useState(false)
   const [erroNotificacoes, setErroNotificacoes] = useState('')
-  const [unidade, setUnidade] = useState('Unidade principal')
+  const [filiais, setFiliais] = useState([])
+  const [filialId, setFilialId] = useState(filialAtivaId())
   const user = usuario()
   const navigate = useNavigate()
   const itens = NAV.filter((n) => n.perfis.includes(user.perfil))
+  const filialAtual = filiais.find((f) => f.id === filialId) || filiais.find((f) => f.eh_matriz) || filiais[0]
 
   useEffect(() => {
-    if (user.perfil !== 'admin') return
-    api('/configuracoes')
-      .then((c) => setUnidade(c.unidade_nome || c.empresa_nome || 'Unidade principal'))
+    api('/filiais?ativas=true')
+      .then((lista) => {
+        setFiliais(lista)
+        const salva = filialAtivaId()
+        const preferida = lista.find((f) => f.id === salva)
+          || lista.find((f) => f.id === user.filial_id)
+          || lista.find((f) => f.eh_matriz)
+          || lista[0]
+        if (preferida) {
+          setFilialId(preferida.id)
+          definirFilialAtiva(preferida.id)
+        }
+      })
       .catch(() => {})
-  }, [user.perfil])
+  }, [user.filial_id])
+
+  function trocarFilial(id) {
+    const num = Number(id)
+    setFilialId(num)
+    definirFilialAtiva(num)
+  }
 
   async function alternarNotificacoes() {
     const abrir = !notificacoesAbertas
@@ -144,13 +164,21 @@ function Shell() {
       {/* conteúdo */}
       <main className="min-w-0 flex-1 px-4 pb-10 pt-16 lg:ml-56 lg:px-6 lg:pt-4">
         <header className="mb-4 hidden h-12 items-center justify-between gap-3 lg:flex">
-          <div
-            title="Esta instalação está configurada com uma única unidade."
-            className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300"
-          >
+          <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300">
             <Building2 size={15} className="text-blue-600 dark:text-blue-300" />
-            {unidade}
-          </div>
+            <select
+              className="max-w-[220px] bg-transparent py-1 font-medium outline-none"
+              value={filialAtual?.id || ''}
+              onChange={(e) => trocarFilial(e.target.value)}
+              title="Filial ativa"
+            >
+              {filiais.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.codigo} · {f.nome}{f.eh_matriz ? ' (matriz)' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
           <div className="flex items-center gap-3">
             <div className="relative">
               <button
@@ -231,6 +259,7 @@ function Shell() {
           <Route path="/pedidos" element={<Pedidos perfil={user.perfil} />} />
           <Route path="/clientes" element={<Clientes perfil={user.perfil} />} />
           <Route path="/assistente" element={<Assistente />} />
+          <Route path="/filiais" element={<Filiais perfil={user.perfil} />} />
           <Route path="/acessos" element={<Acessos perfil={user.perfil} usuarioAtual={user} />} />
           <Route path="/auditoria" element={<Auditoria perfil={user.perfil} />} />
           <Route path="/configuracoes" element={<Configuracoes perfil={user.perfil} />} />

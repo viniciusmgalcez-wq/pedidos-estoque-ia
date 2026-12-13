@@ -6,7 +6,8 @@ from app import auditoria
 from app import auth as auth_service
 from app.auth import criar_token, get_usuario_atual
 from app.database import get_db
-from app.models import Perfil, Usuario
+from app.filiais_svc import garantir_matriz
+from app.models import Filial, Perfil, Usuario
 from app.schemas.auth import AlterarSenhaEntrada, LoginEntrada, TokenSaida, UsuarioCriacao, UsuarioSaida
 from app.security import cliente_ip
 
@@ -80,11 +81,16 @@ async def criar_usuario(
     existe = await db.execute(select(Usuario).where(Usuario.email == dados.email))
     if existe.scalar_one_or_none() is not None:
         raise HTTPException(status_code=409, detail=f"Email '{dados.email}' já cadastrado")
+    matriz = await garantir_matriz(db)
+    filial_id = dados.filial_id or matriz.id
+    if await db.get(Filial, filial_id) is None:
+        raise HTTPException(status_code=404, detail="Filial não encontrada")
     novo = Usuario(
         nome=dados.nome.strip(),
         email=str(dados.email).lower(),
         senha_hash=auth_service.hash_senha(dados.senha),
         perfil=Perfil(dados.perfil),
+        filial_id=filial_id,
     )
     db.add(novo)
     await db.commit()

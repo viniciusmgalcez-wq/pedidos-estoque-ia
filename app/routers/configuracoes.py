@@ -6,8 +6,9 @@ from app import auditoria
 from app import auth as auth_service
 from app.auth import exige_perfil
 from app.database import get_db
-from app.models import ConfiguracaoEmpresa, Perfil, Usuario
+from app.models import ConfiguracaoEmpresa, Filial, Perfil, Usuario
 from app.schemas.auth import UsuarioCriacao, UsuarioSaida
+from app.filiais_svc import garantir_matriz
 from app.mensageria import telegram
 from app.schemas.configuracao import ConfiguracaoAtualizacao, ConfiguracaoSaida, UsuarioAtualizacao
 from app.security import cliente_ip
@@ -99,11 +100,16 @@ async def criar_usuario(
     existe = await db.execute(select(Usuario).where(Usuario.email == dados.email))
     if existe.scalar_one_or_none() is not None:
         raise HTTPException(status_code=409, detail=f"Email '{dados.email}' já cadastrado")
+    matriz = await garantir_matriz(db)
+    filial_id = dados.filial_id or matriz.id
+    if await db.get(Filial, filial_id) is None:
+        raise HTTPException(status_code=404, detail="Filial não encontrada")
     novo = Usuario(
         nome=dados.nome.strip(),
         email=str(dados.email).lower(),
         senha_hash=auth_service.hash_senha(dados.senha),
         perfil=Perfil(dados.perfil),
+        filial_id=filial_id,
     )
     db.add(novo)
     await db.commit()
@@ -156,6 +162,10 @@ async def atualizar_usuario(
         if mudancas["perfil"] not in (p.value for p in Perfil):
             raise HTTPException(status_code=422, detail="Perfil inválido")
         alvo.perfil = Perfil(mudancas.pop("perfil"))
+
+    if "filial_id" in mudancas and mudancas["filial_id"] is not None:
+        if await db.get(Filial, mudancas["filial_id"]) is None:
+            raise HTTPException(status_code=404, detail="Filial não encontrada")
 
     if senha_nova is not None:
         alvo.senha_hash = auth_service.hash_senha(senha_nova)

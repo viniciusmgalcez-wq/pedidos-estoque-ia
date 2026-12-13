@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Trash2, ShoppingCart, CheckCheck, Ban, ReceiptText, Search, Eye } from 'lucide-react'
-import { api } from '../api.js'
+import { api, filialAtivaId } from '../api.js'
 import { Badge, Modal, PageBanner, Vazio, useToast, fmtMoeda } from '../ui'
 import { ProductArt } from '../art'
 
@@ -57,7 +57,11 @@ export default function Pedidos({ perfil }) {
     try {
       const pedido = await api('/pedidos', {
         method: 'POST',
-        body: { cliente_id: parseInt(clienteId), itens: carrinho.map((i) => ({ produto_id: i.produto_id, quantidade: i.quantidade })) },
+        body: {
+          cliente_id: parseInt(clienteId),
+          filial_id: filialAtivaId() || undefined,
+          itens: carrinho.map((i) => ({ produto_id: i.produto_id, quantidade: i.quantidade })),
+        },
       })
       setCarrinho([])
       setClienteId('')

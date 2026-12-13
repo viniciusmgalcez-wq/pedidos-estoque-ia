@@ -41,3 +41,4 @@ class UsuarioAtualizacao(BaseModel):
     perfil: str | None = None
     nome: str | None = Field(default=None, min_length=1, max_length=120)
     senha: str | None = Field(default=None, min_length=8, max_length=128)
+    filial_id: int | None = None

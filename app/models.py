@@ -35,6 +35,24 @@ class TipoMovimentacao(str, enum.Enum):
     ajuste = "ajuste"
 
 
+class Filial(Base):
+    """Unidade operacional (matriz ou filial)."""
+
+    __tablename__ = "filiais"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    codigo: Mapped[str] = mapped_column(String(20), unique=True)
+    nome: Mapped[str] = mapped_column(String(120))
+    cidade: Mapped[str] = mapped_column(String(100), default="")
+    uf: Mapped[str] = mapped_column(String(2), default="")
+    endereco: Mapped[str] = mapped_column(String(200), default="")
+    telefone: Mapped[str] = mapped_column(String(30), default="")
+    email: Mapped[str] = mapped_column(String(180), default="")
+    ativa: Mapped[bool] = mapped_column(Boolean, default=True)
+    eh_matriz: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Usuario(Base):
     __tablename__ = "usuarios"
 
@@ -44,6 +62,7 @@ class Usuario(Base):
     senha_hash: Mapped[str] = mapped_column(String(255))
     perfil: Mapped[Perfil] = mapped_column(Enum(Perfil, name="perfil_enum"))
     ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+    filial_id: Mapped[int | None] = mapped_column(ForeignKey("filiais.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -79,6 +98,7 @@ class Pedido(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     cliente_id: Mapped[int] = mapped_column(ForeignKey("clientes.id"))
     vendedor_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    filial_id: Mapped[int | None] = mapped_column(ForeignKey("filiais.id"), nullable=True)
     status: Mapped[StatusPedido] = mapped_column(
         Enum(StatusPedido, name="status_pedido_enum"), default=StatusPedido.rascunho
     )

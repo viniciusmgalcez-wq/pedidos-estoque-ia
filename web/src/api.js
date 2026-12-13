@@ -1,14 +1,19 @@
 const TOKEN_KEY = 'peia_token'
 const USER_KEY = 'peia_user'
+const FILIAL_KEY = 'peia_filial_id'
 
 export function salvarSessao(token, usuario) {
   localStorage.setItem(TOKEN_KEY, token)
   localStorage.setItem(USER_KEY, JSON.stringify(usuario))
+  if (usuario?.filial_id && !localStorage.getItem(FILIAL_KEY)) {
+    localStorage.setItem(FILIAL_KEY, String(usuario.filial_id))
+  }
 }
 
 export function limparSessao() {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)
+  localStorage.removeItem(FILIAL_KEY)
 }
 
 export function token() {
@@ -18,6 +23,16 @@ export function token() {
 export function usuario() {
   const raw = localStorage.getItem(USER_KEY)
   return raw ? JSON.parse(raw) : null
+}
+
+export function filialAtivaId() {
+  const raw = localStorage.getItem(FILIAL_KEY)
+  return raw ? Number(raw) : null
+}
+
+export function definirFilialAtiva(id) {
+  if (id == null) localStorage.removeItem(FILIAL_KEY)
+  else localStorage.setItem(FILIAL_KEY, String(id))
 }
 
 export async function api(caminho, opcoes = {}) {
@@ -43,5 +58,8 @@ export async function api(caminho, opcoes = {}) {
     } catch { /* resposta sem JSON */ }
     throw new Error(detalhe)
   }
-  return resp.json()
+  if (resp.status === 204) return null
+  const texto = await resp.text()
+  if (!texto) return null
+  return JSON.parse(texto)
 }

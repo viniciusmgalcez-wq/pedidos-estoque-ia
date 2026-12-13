@@ -7,8 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import auditoria
 from app.auth import exige_perfil
 from app.database import get_db
+from app.filiais_svc import garantir_matriz
 from app.models import (
     Cliente,
+    Filial,
     ItemPedido,
     MovimentacaoEstoque,
     Pedido,
@@ -54,8 +56,14 @@ async def criar_rascunho(
     if await db.get(Cliente, dados.cliente_id) is None:
         raise HTTPException(status_code=404, detail="Cliente não encontrado")
 
+    matriz = await garantir_matriz(db)
+    filial_id = dados.filial_id or usuario.filial_id or matriz.id
+    filial = await db.get(Filial, filial_id)
+    if filial is None or not filial.ativa:
+        raise HTTPException(status_code=404, detail="Filial não encontrada ou inativa")
+
     # Preço vem SEMPRE do banco, nunca do payload.
-    pedido = Pedido(cliente_id=dados.cliente_id, vendedor_id=usuario.id)
+    pedido = Pedido(cliente_id=dados.cliente_id, vendedor_id=usuario.id, filial_id=filial_id)
     total = 0
     for item in dados.itens:
         produto = await db.get(Produto, item.produto_id)

@@ -9,7 +9,8 @@ from app import auth as auth_service
 from app.config import get_settings
 from app.database import SessionLocal
 from app.models import Perfil, Usuario
-from app.routers import assistente, auditoria, auth, clientes, configuracoes, dashboard, mensageria, pedidos, produtos
+from app.filiais_svc import garantir_matriz
+from app.routers import assistente, auditoria, auth, clientes, configuracoes, dashboard, filiais, mensageria, pedidos, produtos
 from app.security import SecurityHeadersMiddleware, rate_limit_asgi
 
 SENHA_ADMIN_PADRAO = os.environ.get("ADMIN_SENHA_INICIAL", "admin123")
@@ -17,6 +18,7 @@ SENHA_ADMIN_PADRAO = os.environ.get("ADMIN_SENHA_INICIAL", "admin123")
 
 async def _garantir_admin() -> None:
     async with SessionLocal() as db:
+        matriz = await garantir_matriz(db)
         existe = await db.execute(select(Usuario).where(Usuario.email == "admin@local"))
         if existe.scalar_one_or_none() is None:
             db.add(
@@ -25,6 +27,7 @@ async def _garantir_admin() -> None:
                     email="admin@local",
                     senha_hash=auth_service.hash_senha(SENHA_ADMIN_PADRAO),
                     perfil=Perfil.admin,
+                    filial_id=matriz.id,
                 )
             )
             await db.commit()
@@ -63,6 +66,7 @@ app.include_router(pedidos.router)
 app.include_router(dashboard.router)
 app.include_router(assistente.router)
 app.include_router(configuracoes.router)
+app.include_router(filiais.router)
 app.include_router(auditoria.router)
 app.include_router(mensageria.router)
 

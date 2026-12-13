@@ -30,6 +30,7 @@ export default function Acessos({ perfil, usuarioAtual }) {
   const [senha, setSenha] = useState('')
   const [senha2, setSenha2] = useState('')
   const [enviando, setEnviando] = useState(false)
+  const [filiais, setFiliais] = useState([])
 
   function preencherSenhaGerada() {
     const s = gerarSenha()
@@ -44,7 +45,12 @@ export default function Acessos({ perfil, usuarioAtual }) {
 
   async function carregar() {
     try {
-      setUsuarios(await api('/configuracoes/usuarios'))
+      const [users, fils] = await Promise.all([
+        api('/configuracoes/usuarios'),
+        api('/filiais?ativas=true'),
+      ])
+      setUsuarios(users)
+      setFiliais(fils)
     } catch (err) {
       toast.erro(err.message)
       setUsuarios([])
@@ -54,6 +60,10 @@ export default function Acessos({ perfil, usuarioAtual }) {
   useEffect(() => {
     if (perfil === 'admin') carregar()
   }, [perfil])
+
+  function nomeFilial(id) {
+    return filiais.find((f) => f.id === id)?.nome || (id ? `#${id}` : '—')
+  }
 
   const filtrados = useMemo(() => {
     const termo = busca.toLocaleLowerCase()
@@ -94,6 +104,7 @@ export default function Acessos({ perfil, usuarioAtual }) {
           email: f.email.value.trim(),
           senha,
           perfil: f.perfil.value,
+          filial_id: Number(f.filial_id.value),
         },
       })
       toast.ok('Acesso criado com sucesso')
@@ -117,6 +128,7 @@ export default function Acessos({ perfil, usuarioAtual }) {
         body: {
           nome: f.nome.value.trim(),
           perfil: f.perfil.value,
+          filial_id: Number(f.filial_id.value),
         },
       })
       setUsuarios((lista) => lista.map((x) => (x.id === atualizado.id ? atualizado : x)))
@@ -245,6 +257,7 @@ export default function Acessos({ perfil, usuarioAtual }) {
                 <tr>
                   <th className="px-4 py-3 font-medium">Usuário</th>
                   <th className="px-4 py-3 font-medium">Perfil</th>
+                  <th className="px-4 py-3 font-medium">Filial</th>
                   <th className="px-4 py-3 font-medium">Status</th>
                   <th className="px-4 py-3 font-medium">Criado em</th>
                   <th className="px-4 py-3 font-medium text-right">Ações</th>
@@ -270,6 +283,7 @@ export default function Acessos({ perfil, usuarioAtual }) {
                       </div>
                     </td>
                     <td className="px-4 py-3"><Badge cor="azul">{u.perfil}</Badge></td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{nomeFilial(u.filial_id)}</td>
                     <td className="px-4 py-3">
                       <Badge cor={u.ativo ? 'verde' : 'cinza'}>{u.ativo ? 'ativo' : 'inativo'}</Badge>
                     </td>
@@ -323,16 +337,24 @@ export default function Acessos({ perfil, usuarioAtual }) {
             <label className="mb-1.5 block text-xs font-medium text-slate-500">E-mail de login</label>
             <input name="email" type="email" className="input-dark" required placeholder="ana@empresa.com" />
           </div>
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-500">Perfil</label>
-            <select name="perfil" className="input-dark" defaultValue="vendedor" required>
-              {PERFIS.map((p) => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
-            </select>
-            <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-slate-500">
-              <Shield size={12} className="mt-0.5 shrink-0" />
-              O perfil define o que a pessoa pode ver e alterar no sistema.
-            </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-500">Perfil</label>
+              <select name="perfil" className="input-dark" defaultValue="vendedor" required>
+                {PERFIS.map((p) => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-500">Filial</label>
+              <select name="filial_id" className="input-dark" required defaultValue={filiais.find((f) => f.eh_matriz)?.id || filiais[0]?.id || ''}>
+                {filiais.map((f) => <option key={f.id} value={f.id}>{f.codigo} · {f.nome}</option>)}
+              </select>
+            </div>
           </div>
+          <p className="flex items-start gap-1.5 text-[11px] text-slate-500">
+            <Shield size={12} className="mt-0.5 shrink-0" />
+            O perfil define permissões; a filial vincula o usuário à unidade operacional.
+          </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1.5 block text-xs font-medium text-slate-500">Senha inicial</label>
@@ -385,11 +407,19 @@ export default function Acessos({ perfil, usuarioAtual }) {
               <label className="mb-1.5 block text-xs font-medium text-slate-500">E-mail</label>
               <input className="input-dark opacity-70" value={editando.email} disabled readOnly />
             </div>
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-500">Perfil</label>
-              <select name="perfil" className="input-dark" defaultValue={editando.perfil} required>
-                {PERFIS.map((p) => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
-              </select>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-500">Perfil</label>
+                <select name="perfil" className="input-dark" defaultValue={editando.perfil} required>
+                  {PERFIS.map((p) => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-500">Filial</label>
+                <select name="filial_id" className="input-dark" required defaultValue={editando.filial_id || ''}>
+                  {filiais.map((f) => <option key={f.id} value={f.id}>{f.codigo} · {f.nome}</option>)}
+                </select>
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-white/10" onClick={() => setEditando(null)}>Cancelar</button>

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import auditoria
 from app.mensageria import telegram
-from app.models import ConfiguracaoEmpresa, ItemPedido, Pedido, Produto
+from app.models import ConfiguracaoEmpresa, Filial, ItemPedido, Pedido, Produto
 
 log = logging.getLogger("mensageria.alertas")
 
@@ -86,6 +86,8 @@ async def talvez_alertar_pedido(
     if not telegram.telegram_configurado():
         return False
 
+    filial = await db.get(Filial, pedido.filial_id) if pedido.filial_id else None
+    unidade = filial.nome if filial else cfg.unidade_nome
     linhas = []
     for item in itens:
         produto = await db.get(Produto, item.produto_id)
@@ -94,7 +96,7 @@ async def talvez_alertar_pedido(
     total_brl = f"{pedido.total_centavos / 100:.2f}".replace(".", ",")
     texto = (
         f"🧾 <b>Pedido confirmado #{pedido.id}</b>\n"
-        f"<b>{telegram.escapar_html(cfg.empresa_nome)}</b> · {telegram.escapar_html(cfg.unidade_nome)}\n\n"
+        f"<b>{telegram.escapar_html(cfg.empresa_nome)}</b> · {telegram.escapar_html(unidade)}\n\n"
         + "\n".join(linhas)
         + f"\n\nTotal: <b>R$ {total_brl}</b>"
     )

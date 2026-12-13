@@ -52,7 +52,7 @@ async def limpar_tabelas(engine):
     async with engine.begin() as conn:
         await conn.execute(
             text(
-                "TRUNCATE auditoria_eventos, configuracoes_empresa, movimentacoes_estoque, itens_pedido, pedidos, produtos, clientes, usuarios RESTART IDENTITY CASCADE"
+                "TRUNCATE auditoria_eventos, configuracoes_empresa, movimentacoes_estoque, itens_pedido, pedidos, produtos, clientes, usuarios, filiais RESTART IDENTITY CASCADE"
             )
         )
 
