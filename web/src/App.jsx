@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BrowserRouter, NavLink, Route, Routes, Navigate, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, Package, ReceiptText, Users, Sparkles, Settings, Boxes, LogOut, Menu, X, Bell, Building2, TriangleAlert, CircleCheck, ScrollText, KeyRound, UserRound } from 'lucide-react'
+import { LayoutDashboard, Package, ReceiptText, Users, Sparkles, Settings, Boxes, LogOut, Menu, X, Bell, Building2, ChevronDown, Check, TriangleAlert, CircleCheck, ScrollText, KeyRound, UserRound } from 'lucide-react'
 import { api, limparSessao, usuario, filialAtivaId, definirFilialAtiva } from './api.js'
 import { ThemeProvider, ThemeToggle, ToastProvider } from './ui'
 import { OndasFundo } from './art'
@@ -30,6 +30,123 @@ const NAV = [
   { id: 'configuracoes', caminho: '/configuracoes', rotulo: 'Configurações', icone: Settings, perfis: ['admin'] },
   { id: 'conta', caminho: '/conta', rotulo: 'Minha conta', icone: UserRound, perfis: ['admin', 'vendedor', 'estoquista'] },
 ]
+
+function SeletorFilial({ filiais, filialAtual, onChange, className = '' }) {
+  const [aberto, setAberto] = useState(false)
+  const containerRef = useRef(null)
+  const triggerRef = useRef(null)
+
+  useEffect(() => {
+    if (!aberto) return undefined
+
+    function fecharFora(event) {
+      if (!containerRef.current?.contains(event.target)) setAberto(false)
+    }
+
+    function fecharComEscape(event) {
+      if (event.key === 'Escape') {
+        setAberto(false)
+        triggerRef.current?.focus()
+      }
+    }
+
+    document.addEventListener('pointerdown', fecharFora)
+    document.addEventListener('keydown', fecharComEscape)
+    return () => {
+      document.removeEventListener('pointerdown', fecharFora)
+      document.removeEventListener('keydown', fecharComEscape)
+    }
+  }, [aberto])
+
+  return (
+    <div ref={containerRef} className={`relative min-w-0 ${className}`}>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label={`Unidade ativa: ${filialAtual?.nome || 'carregando'}. Selecionar unidade`}
+        aria-haspopup="menu"
+        aria-expanded={aberto}
+        aria-controls="menu-seletor-filial"
+        disabled={filiais.length === 0}
+        onClick={() => setAberto((valor) => !valor)}
+        className="group flex w-full min-w-0 items-center gap-3 rounded-xl border border-blue-200/80 bg-white px-3 py-2 text-left shadow-sm transition-all hover:border-blue-400 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 disabled:cursor-wait disabled:opacity-70 dark:border-blue-300/15 dark:bg-slate-900/70 dark:hover:border-blue-300/35"
+      >
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-50 to-cyan-100 text-blue-700 dark:from-blue-400/15 dark:to-cyan-400/10 dark:text-cyan-200">
+          <Building2 size={18} />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">
+            Unidade ativa
+          </span>
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0 rounded-md bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wide text-blue-700 dark:bg-blue-400/10 dark:text-blue-200">
+              {filialAtual?.codigo || '...'}
+            </span>
+            <span className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+              {filialAtual?.nome || 'Carregando unidades...'}
+            </span>
+          </span>
+        </span>
+        {filialAtual && (
+          <span className="hidden shrink-0 rounded-full bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-600 sm:inline-flex dark:bg-white/[0.06] dark:text-slate-300">
+            {filialAtual.eh_matriz ? 'Matriz' : 'Filial'}
+          </span>
+        )}
+        <ChevronDown size={16} aria-hidden="true" className={`shrink-0 text-slate-500 transition-transform group-hover:text-blue-600 dark:text-slate-400 dark:group-hover:text-blue-300 ${aberto ? 'rotate-180' : ''}`} />
+      </button>
+      {aberto && (
+        <div
+          id="menu-seletor-filial"
+          role="menu"
+          aria-label="Selecionar unidade"
+          className="anim-fade-up absolute left-0 top-full z-50 mt-2 w-full min-w-[280px] overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-xl shadow-slate-900/10 dark:border-white/10 dark:bg-[#101827] dark:shadow-black/30"
+        >
+          <div className="flex items-center justify-between px-3 py-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Trocar unidade</span>
+            <span className="text-xs tabular-nums text-slate-400 dark:text-slate-500">{filiais.length} disponíveis</span>
+          </div>
+          <div className="max-h-72 space-y-1 overflow-y-auto">
+            {filiais.map((filial) => {
+              const selecionada = filial.id === filialAtual?.id
+              return (
+                <button
+                  key={filial.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={selecionada}
+                  onClick={() => {
+                    onChange(filial.id)
+                    setAberto(false)
+                    triggerRef.current?.focus()
+                  }}
+                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
+                    selecionada
+                      ? 'bg-blue-50 text-blue-900 dark:bg-blue-400/10 dark:text-white'
+                      : 'text-slate-700 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                    selecionada ? 'bg-blue-100 text-blue-700 dark:bg-blue-300/15 dark:text-blue-200' : 'bg-slate-100 text-slate-500 dark:bg-white/[0.06] dark:text-slate-400'
+                  }`}>
+                    <Building2 size={16} />
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 font-mono text-[10px] font-bold tracking-wide text-blue-700 dark:text-blue-300">{filial.codigo}</span>
+                      <span className="truncate text-sm font-semibold">{filial.nome}</span>
+                    </span>
+                    <span className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{filial.eh_matriz ? 'Unidade matriz' : 'Filial'}</span>
+                  </span>
+                  {selecionada && <Check size={17} aria-label="Selecionada" className="shrink-0 text-blue-600 dark:text-blue-300" />}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
 
 function Shell() {
   const [menuAberto, setMenuAberto] = useState(false)
@@ -164,22 +281,11 @@ function Shell() {
 
       {/* conteúdo */}
       <main className="min-w-0 flex-1 px-4 pb-10 pt-16 lg:ml-56 lg:px-6 lg:pt-4">
+        <div className="mb-4 lg:hidden">
+          <SeletorFilial filiais={filiais} filialAtual={filialAtual} onChange={trocarFilial} className="w-full" />
+        </div>
         <header className="mb-4 hidden h-12 items-center justify-between gap-3 lg:flex">
-          <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-600 shadow-sm dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300">
-            <Building2 size={15} className="text-blue-600 dark:text-blue-300" />
-            <select
-              className="max-w-[220px] bg-transparent py-1 font-medium outline-none"
-              value={filialAtual?.id || ''}
-              onChange={(e) => trocarFilial(e.target.value)}
-              title="Filial ativa"
-            >
-              {filiais.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.codigo} · {f.nome}{f.eh_matriz ? ' (matriz)' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+          <SeletorFilial filiais={filiais} filialAtual={filialAtual} onChange={trocarFilial} className="w-[280px]" />
           <div className="flex items-center gap-3">
             <div className="relative">
               <button

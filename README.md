@@ -23,7 +23,8 @@ Sistema web de pedidos e controle de estoque com assistente de dados por IA — 
 |---|---|
 | Backend | Python 3.13, FastAPI, SQLAlchemy 2 (async), asyncpg, Alembic, JWT (python-jose), bcrypt |
 | Banco | PostgreSQL |
-| Frontend | React 19, Vite, Tailwind CSS 4, React Router 7, Recharts, oxlint |
+| Frontend web | React 19, Vite, Tailwind CSS 4, React Router 7, Recharts, oxlint |
+| App mobile/web | React Native, Expo, React Native Web |
 | IA | OpenRouter (modelos gratuitos), fallback por templates |
 
 ## Permissões
@@ -63,6 +64,23 @@ Em terminais separados:
 uv run uvicorn app.main:app --reload --port 8000   # API em http://localhost:8000
 cd web && npm run dev                              # App em http://localhost:5173
 ```
+
+### App mobile (Expo)
+
+O app em `mobile/` oferece uma interface otimizada para celular e também pode ser
+executado no navegador:
+
+```bash
+cd mobile
+cp .env.example .env       # configure EXPO_PUBLIC_API_URL, se necessário
+npm install
+npm run web                # desenvolvimento web
+# npm start                # Expo Go em Android/iOS
+```
+
+Para testar em um celular físico, configure `EXPO_PUBLIC_API_URL` com o IP da
+máquina que executa a API e inicie o backend com bind em `0.0.0.0`. Consulte
+[`mobile/README.md`](mobile/README.md) para detalhes.
 
 Na primeira inicialização a API cria o admin automaticamente. Para popular dados de demonstração (empresa de manufatura com ~4 meses de histórico):
 

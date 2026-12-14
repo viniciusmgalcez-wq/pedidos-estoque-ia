@@ -10,7 +10,11 @@ class Settings(BaseSettings):
     jwt_secret: str = "troque-este-segredo-em-producao"
     jwt_alg: str = "HS256"
     jwt_expira_min: int = 120
-    cors_origins: str = "http://127.0.0.1:5173,http://localhost:5173"
+    cors_origins: str = (
+        "http://127.0.0.1:5173,http://localhost:5173,"
+        "http://127.0.0.1:8081,http://localhost:8081,"
+        "http://127.0.0.1:19006,http://localhost:19006"
+    )
     # Assistente (fase 2)
     openrouter_api_key: str = ""
     openrouter_base_url: str = "https://openrouter.ai/api/v1"

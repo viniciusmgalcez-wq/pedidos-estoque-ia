@@ -15,6 +15,32 @@ html.dark {
   color-scheme: dark;
 }
 
+.status-chart {
+  --chart-separator: #fff;
+  --chart-tooltip-bg: #fff;
+  --chart-tooltip-border: #e2e8f0;
+  --chart-tooltip-text: #0f172a;
+}
+
+.revenue-chart {
+  --chart-tooltip-bg: #fff;
+  --chart-tooltip-border: #e2e8f0;
+  --chart-tooltip-text: #0f172a;
+}
+
+html.dark .status-chart {
+  --chart-separator: #0d0f16;
+  --chart-tooltip-bg: #111827;
+  --chart-tooltip-border: rgb(255 255 255 / 12%);
+  --chart-tooltip-text: #f1f5f9;
+}
+
+html.dark .revenue-chart {
+  --chart-tooltip-bg: #111827;
+  --chart-tooltip-border: rgb(255 255 255 / 12%);
+  --chart-tooltip-text: #f1f5f9;
+}
+
 /* ---------- base ---------- */
 
 body {

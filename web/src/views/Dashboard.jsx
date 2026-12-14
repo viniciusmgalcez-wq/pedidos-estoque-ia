@@ -5,6 +5,26 @@ import { Kpi, Skeleton, Vazio, fmtMoeda } from '../ui'
 import { GraficoFundo } from '../art'
 import { ResponsiveContainer, AreaChart, Area, CartesianGrid, XAxis, YAxis, Tooltip, PieChart, Pie, Cell } from 'recharts'
 
+const STATUS_LABELS = {
+  confirmado: 'Confirmados',
+  rascunho: 'Em andamento',
+  cancelado: 'Cancelados',
+}
+
+const STATUS_COLORS = {
+  confirmado: '#22c55e',
+  rascunho: '#f59e0b',
+  cancelado: '#ef4444',
+}
+
+const fmtMoedaEixo = (valor) => new Intl.NumberFormat('pt-BR', {
+  style: 'currency',
+  currency: 'BRL',
+  notation: 'compact',
+  compactDisplay: 'short',
+  maximumFractionDigits: 1,
+}).format(valor)
+
 export default function Dashboard({ irPara, filialId }) {
   const [resumo, setResumo] = useState(null)
   const [porStatus, setPorStatus] = useState([])
@@ -39,6 +59,7 @@ export default function Dashboard({ irPara, filialId }) {
     )
   }
 
+  const totalPedidosStatus = porStatus.reduce((total, item) => total + item.valor, 0)
 
   return (
     <div className="space-y-6">
@@ -84,7 +105,7 @@ export default function Dashboard({ irPara, filialId }) {
           {faturamentoSerie.length === 0 ? (
             <p className="py-16 text-center text-sm text-slate-500">Nenhuma venda confirmada ainda.</p>
           ) : (
-            <div className="h-64">
+            <div className="revenue-chart h-64">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={faturamentoSerie} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                   <defs>
@@ -95,8 +116,25 @@ export default function Dashboard({ irPara, filialId }) {
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                   <XAxis dataKey="label" tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis tickFormatter={(v) => `R$ ${v}`} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <Tooltip formatter={(v) => fmtMoeda(Number(v) * 100)} />
+                  <YAxis
+                    width={76}
+                    tickMargin={8}
+                    tickFormatter={fmtMoedaEixo}
+                    tick={{ fill: '#64748b', fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    formatter={(value) => [fmtMoeda(Number(value) * 100), 'Faturamento']}
+                    contentStyle={{
+                      backgroundColor: 'var(--chart-tooltip-bg)',
+                      border: '1px solid var(--chart-tooltip-border)',
+                      borderRadius: 12,
+                      color: 'var(--chart-tooltip-text)',
+                      boxShadow: '0 8px 24px rgba(15, 23, 42, 0.16)',
+                    }}
+                    labelStyle={{ color: 'var(--chart-tooltip-text)', fontWeight: 600 }}
+                  />
                   <Area type="monotone" dataKey="valor" stroke="#2563eb" strokeWidth={2.5} fill="url(#faturamento)" />
                 </AreaChart>
               </ResponsiveContainer>
@@ -106,20 +144,68 @@ export default function Dashboard({ irPara, filialId }) {
 
         <div className="glass anim-fade-up p-5" style={{ animationDelay: '260ms' }}>
           <h2 className="font-display font-semibold text-slate-900 dark:text-white">Pedidos por status</h2>
-          {porStatus.length === 0 ? (
+          {totalPedidosStatus === 0 ? (
             <p className="py-16 text-center text-sm text-slate-500">Nenhum pedido cadastrado.</p>
           ) : (
-            <div className="mt-3 h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={porStatus.map((p) => ({ name: p.label, value: p.valor }))} dataKey="value" nameKey="name" innerRadius={58} outerRadius={82} paddingAngle={3}>
-                    {porStatus.map((p) => (
-                      <Cell key={p.label} fill={p.label === 'confirmado' ? '#22c55e' : p.label === 'rascunho' ? '#f59e0b' : '#ef4444'} />
-                    ))}
-                  </Pie>
-                  <Tooltip />
-                </PieChart>
-              </ResponsiveContainer>
+            <div className="status-chart mt-3">
+              <div className="relative mx-auto h-56 w-full max-w-[260px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={porStatus.map((item) => ({ name: item.label, value: item.valor }))}
+                      dataKey="value"
+                      nameKey="name"
+                      innerRadius={66}
+                      outerRadius={96}
+                      paddingAngle={4}
+                      cornerRadius={9}
+                      stroke="var(--chart-separator)"
+                      strokeWidth={3}
+                      isAnimationActive={false}
+                    >
+                      {porStatus.map((item) => (
+                        <Cell key={item.label} fill={STATUS_COLORS[item.label] || '#64748b'} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      formatter={(value, name) => [
+                        `${value} (${Math.round((Number(value) / totalPedidosStatus) * 100)}%)`,
+                        STATUS_LABELS[name] || name,
+                      ]}
+                      contentStyle={{
+                        backgroundColor: 'var(--chart-tooltip-bg)',
+                        border: '1px solid var(--chart-tooltip-border)',
+                        borderRadius: 12,
+                        color: 'var(--chart-tooltip-text)',
+                        boxShadow: '0 8px 24px rgba(15, 23, 42, 0.16)',
+                      }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                  <span className="font-display text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+                    {totalPedidosStatus}
+                  </span>
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">pedidos</span>
+                </div>
+              </div>
+              <div className="mt-2 space-y-2 border-t border-slate-200/80 pt-3 dark:border-white/10">
+                {porStatus.map((item) => {
+                  const percentual = Math.round((item.valor / totalPedidosStatus) * 100)
+                  return (
+                    <div key={item.label} className="flex items-center justify-between gap-3 text-sm">
+                      <span className="flex min-w-0 items-center gap-2 text-slate-700 dark:text-slate-300">
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: STATUS_COLORS[item.label] || '#64748b' }} />
+                        <span className="truncate">{STATUS_LABELS[item.label] || item.label}</span>
+                      </span>
+                      <span className="shrink-0 font-medium tabular-nums text-slate-900 dark:text-white">
+                        {item.valor}
+                        <span className="ml-2 text-xs font-normal text-slate-500 dark:text-slate-400">{percentual}%</span>
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
             </div>
           )}
         </div>
