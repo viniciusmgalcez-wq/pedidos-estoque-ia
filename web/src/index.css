@@ -99,10 +99,44 @@ html.dark .btn-ghost {
 }
 
 .input-dark {
-  @apply w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 outline-none transition-all focus:border-cyan-500/60 focus:ring-2 focus:ring-cyan-500/20;
+  @apply block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium leading-5 text-slate-900 placeholder:text-slate-500 outline-none transition-all duration-200 focus:border-cyan-600 focus:ring-4 focus:ring-cyan-500/15;
+  caret-color: #0e7490;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 5%);
+}
+.input-dark::placeholder {
+  opacity: 1;
+}
+.input-dark option {
+  background-color: #fff;
+  color: #0f172a;
+}
+.search-input {
+  @apply block min-h-11 w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-10 text-sm font-medium leading-5 text-slate-900 placeholder:text-slate-500 outline-none transition-all duration-200 focus:border-cyan-600 focus:ring-4 focus:ring-cyan-500/15;
+  caret-color: #0e7490;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 5%);
+}
+.search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.search-input-compact {
+  @apply min-h-10 rounded-lg py-2;
+  padding-left: 2.5rem;
+  padding-right: 2.5rem;
+}
+html.dark .search-input {
+  @apply border-white/15 bg-slate-950/50 text-slate-100 placeholder:text-slate-400 focus:border-cyan-400 focus:bg-slate-950/80 focus:ring-cyan-400/20;
+  caret-color: #67e8f9;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 20%);
 }
 html.dark .input-dark {
-  @apply border-white/10 bg-white/[0.04] text-slate-100 placeholder:text-slate-500 focus:border-cyan-400/50 focus:bg-white/[0.06] focus:ring-cyan-400/20;
+  @apply border-white/15 bg-slate-950/50 text-slate-100 placeholder:text-slate-400 focus:border-cyan-400 focus:bg-slate-950/80 focus:ring-cyan-400/20;
+  caret-color: #67e8f9;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 20%);
+}
+html.dark .input-dark option {
+  background-color: #0f172a;
+  color: #f1f5f9;
 }
 
 /* ---------- animações ---------- */

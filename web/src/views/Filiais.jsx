@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Building2, Plus, Pencil, MapPin, Star, Power } from 'lucide-react'
 import { api } from '../api.js'
-import { Badge, Modal, PageBanner, Vazio, useToast } from '../ui'
+import { Badge, Modal, PageBanner, SelectField, Vazio, useToast } from '../ui'
 
 const UFS = [
   'AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG',
@@ -191,11 +191,17 @@ export default function Filiais({ perfil }) {
               <input name="cidade" className="input-dark" maxLength={100} defaultValue={editando?.cidade || ''} />
             </div>
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-500">UF</label>
-              <select name="uf" className="input-dark" defaultValue={editando?.uf || ''}>
-                <option value="">—</option>
-                {UFS.map((uf) => <option key={uf} value={uf}>{uf}</option>)}
-              </select>
+              <label htmlFor="filial-uf" className="mb-1.5 block text-xs font-medium text-slate-500">UF</label>
+              <SelectField
+                id="filial-uf"
+                name="uf"
+                defaultValue={editando?.uf || ''}
+                options={[
+                  { value: '', label: '—' },
+                  ...UFS.map((uf) => ({ value: uf, label: uf })),
+                ]}
+                searchable
+              />
             </div>
           </div>
           <div>

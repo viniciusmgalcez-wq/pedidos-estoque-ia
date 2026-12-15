@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Plus, Search, Eye, Pencil, Users } from 'lucide-react'
+import { Plus, Eye, Pencil, Users } from 'lucide-react'
 import { api } from '../api.js'
-import { Badge, Modal, PageBanner, Vazio, useToast } from '../ui'
+import { Badge, Modal, PageBanner, SearchField, Vazio, useToast } from '../ui'
 
 export default function Clientes({ perfil }) {
   const [clientes, setClientes] = useState(null)
@@ -83,15 +83,13 @@ export default function Clientes({ perfil }) {
 
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-white/10 dark:bg-white/[0.02]">
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4 dark:border-white/[0.06]">
-          <div className="relative min-w-64 flex-1">
-            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              className="w-full rounded-lg border-0 bg-slate-50 py-2 pl-9 pr-3 text-sm outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-blue-500/20 dark:bg-white/[0.04]"
-              placeholder="Buscar por nome, CPF ou e-mail..."
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-            />
-          </div>
+          <SearchField
+            ariaLabel="Buscar clientes por nome, CPF ou e-mail"
+            className="min-w-64 flex-1"
+            onChange={setBusca}
+            placeholder="Buscar por nome, CPF ou e-mail..."
+            value={busca}
+          />
         </div>
 
         {filtrados.length === 0 ? (

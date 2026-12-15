@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  KeyRound, Plus, Search, Pencil, UserCheck, UserX, Key, Shield, Trash2,
+  KeyRound, Plus, Pencil, UserCheck, UserX, Key, Shield, Trash2,
 } from 'lucide-react'
 import { api } from '../api.js'
-import { Badge, Modal, PageBanner, Vazio, useToast } from '../ui'
+import { Badge, Modal, PageBanner, SearchField, SelectField, Vazio, useToast } from '../ui'
 
 const PERFIS = [
   { valor: 'admin', rotulo: 'Administrador', desc: 'Acesso total, configurações e auditoria' },
@@ -234,24 +234,34 @@ export default function Acessos({ perfil, usuarioAtual }) {
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative min-w-[220px] flex-1">
-          <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            className="input-dark pl-9"
-            placeholder="Buscar por nome ou e-mail"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-          />
-        </div>
-        <select className="input-dark w-auto" value={filtroPerfil} onChange={(e) => setFiltroPerfil(e.target.value)}>
-          <option value="todos">Todos os perfis</option>
-          {PERFIS.map((p) => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
-        </select>
-        <select className="input-dark w-auto" value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}>
-          <option value="todos">Todos os status</option>
-          <option value="ativo">Somente ativos</option>
-          <option value="inativo">Somente inativos</option>
-        </select>
+        <SearchField
+          ariaLabel="Buscar acessos por nome ou e-mail"
+          className="min-w-[220px] flex-1"
+          onChange={setBusca}
+          placeholder="Buscar por nome ou e-mail"
+          value={busca}
+        />
+        <SelectField
+          ariaLabel="Filtrar por perfil"
+          className="w-auto min-w-[180px]"
+          onChange={setFiltroPerfil}
+          options={[
+            { value: 'todos', label: 'Todos os perfis' },
+            ...PERFIS.map((p) => ({ value: p.valor, label: p.rotulo, description: p.desc })),
+          ]}
+          value={filtroPerfil}
+        />
+        <SelectField
+          ariaLabel="Filtrar por status"
+          className="w-auto min-w-[180px]"
+          onChange={setFiltroStatus}
+          options={[
+            { value: 'todos', label: 'Todos os status' },
+            { value: 'ativo', label: 'Somente ativos' },
+            { value: 'inativo', label: 'Somente inativos' },
+          ]}
+          value={filtroStatus}
+        />
       </div>
 
       {filtrados.length === 0 ? (
@@ -364,16 +374,28 @@ export default function Acessos({ perfil, usuarioAtual }) {
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-500">Perfil</label>
-              <select name="perfil" className="input-dark" defaultValue="vendedor" required>
-                {PERFIS.map((p) => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
-              </select>
+              <label htmlFor="novo-perfil" className="mb-1.5 block text-xs font-medium text-slate-500">Perfil</label>
+              <SelectField
+                id="novo-perfil"
+                name="perfil"
+                defaultValue="vendedor"
+                options={PERFIS.map((p) => ({ value: p.valor, label: p.rotulo, description: p.desc }))}
+                required
+              />
             </div>
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-500">Filial</label>
-              <select name="filial_id" className="input-dark" required defaultValue={filiais.find((f) => f.eh_matriz)?.id || filiais[0]?.id || ''}>
-                {filiais.map((f) => <option key={f.id} value={f.id}>{f.codigo} · {f.nome}</option>)}
-              </select>
+              <label htmlFor="novo-filial" className="mb-1.5 block text-xs font-medium text-slate-500">Filial</label>
+              <SelectField
+                id="novo-filial"
+                name="filial_id"
+                defaultValue={filiais.find((f) => f.eh_matriz)?.id || filiais[0]?.id || ''}
+                options={filiais.map((f) => ({
+                  value: f.id,
+                  label: `${f.codigo} · ${f.nome}`,
+                  description: f.eh_matriz ? 'Matriz' : 'Unidade operacional',
+                }))}
+                required
+              />
             </div>
           </div>
           <p className="flex items-start gap-1.5 text-[11px] text-slate-500">
@@ -434,16 +456,28 @@ export default function Acessos({ perfil, usuarioAtual }) {
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-500">Perfil</label>
-                <select name="perfil" className="input-dark" defaultValue={editando.perfil} required>
-                  {PERFIS.map((p) => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
-                </select>
+                <label htmlFor="editar-perfil" className="mb-1.5 block text-xs font-medium text-slate-500">Perfil</label>
+                <SelectField
+                  id="editar-perfil"
+                  name="perfil"
+                  defaultValue={editando.perfil}
+                  options={PERFIS.map((p) => ({ value: p.valor, label: p.rotulo, description: p.desc }))}
+                  required
+                />
               </div>
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-500">Filial</label>
-                <select name="filial_id" className="input-dark" required defaultValue={editando.filial_id || ''}>
-                  {filiais.map((f) => <option key={f.id} value={f.id}>{f.codigo} · {f.nome}</option>)}
-                </select>
+                <label htmlFor="editar-filial" className="mb-1.5 block text-xs font-medium text-slate-500">Filial</label>
+                <SelectField
+                  id="editar-filial"
+                  name="filial_id"
+                  defaultValue={editando.filial_id || ''}
+                  options={filiais.map((f) => ({
+                    value: f.id,
+                    label: `${f.codigo} · ${f.nome}`,
+                    description: f.eh_matriz ? 'Matriz' : 'Unidade operacional',
+                  }))}
+                  required
+                />
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">

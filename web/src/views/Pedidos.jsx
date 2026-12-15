@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Trash2, ShoppingCart, CheckCheck, Ban, ReceiptText, Search, Eye } from 'lucide-react'
+import { Trash2, ShoppingCart, CheckCheck, Ban, ReceiptText, Eye } from 'lucide-react'
 import { api, filialAtivaId } from '../api.js'
-import { Badge, Modal, PageBanner, Vazio, useToast, fmtMoeda } from '../ui'
+import { Badge, Modal, PageBanner, SearchField, SelectField, Vazio, useToast, fmtMoeda } from '../ui'
 import { ProductArt } from '../art'
 
 const COR_STATUS = { confirmado: 'verde', rascunho: 'amarelo', cancelado: 'vermelho' }
@@ -115,10 +115,13 @@ export default function Pedidos({ perfil, filialId }) {
           sub="Confirmação dá baixa no estoque de forma atômica."
         />
         <div className="flex gap-3">
-          <div className="relative flex-1">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input className="input-dark pl-9" placeholder="Buscar pedido ou cliente..." value={busca} onChange={(e) => setBusca(e.target.value)} />
-          </div>
+          <SearchField
+            ariaLabel="Buscar pedido por número ou cliente"
+            className="min-w-0 flex-1"
+            onChange={setBusca}
+            placeholder="Buscar pedido ou cliente..."
+            value={busca}
+          />
         </div>
         <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar pedidos por status">
           {statusFiltros.map((filtro) => (
@@ -199,10 +202,24 @@ export default function Pedidos({ perfil, filialId }) {
           <h2 className="font-display font-semibold text-slate-900 dark:text-white">Novo pedido</h2>
         </div>
 
-        <select value={clienteId} onChange={(e) => setClienteId(e.target.value)} className="input-dark mt-4">
-          <option value="">Cliente...</option>
-          {clientes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-        </select>
+        <div className="mt-4">
+          <label htmlFor="pedido-cliente" className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+            Cliente do pedido
+          </label>
+          <SelectField
+            id="pedido-cliente"
+            ariaLabel="Selecionar cliente do pedido"
+            value={clienteId}
+            onChange={setClienteId}
+            placeholder="Selecione um cliente..."
+            options={clientes.map((cliente) => ({
+              value: cliente.id,
+              label: cliente.nome,
+              description: [cliente.documento, cliente.email].filter(Boolean).join(' · '),
+            }))}
+            searchable
+          />
+        </div>
 
         <div className="mt-3 flex flex-wrap gap-1.5">
           {produtos.map((p) => (

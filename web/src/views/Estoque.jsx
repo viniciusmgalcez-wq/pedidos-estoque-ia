@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Download, Package, PackageCheck, TriangleAlert, CircleAlert, Search, PackagePlus, PackageMinus } from 'lucide-react'
+import { Download, Package, PackageCheck, TriangleAlert, CircleAlert, PackagePlus, PackageMinus } from 'lucide-react'
 import { api } from '../api.js'
-import { Badge, Modal, Vazio, useToast } from '../ui'
+import { Badge, Modal, SearchField, Vazio, useToast } from '../ui'
 import { OndasFundo } from '../art'
 
 export default function Estoque({ perfil, filialId }) {
@@ -116,16 +116,13 @@ export default function Estoque({ perfil, filialId }) {
 
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-white/10 dark:bg-white/[0.02]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4 dark:border-white/[0.06]">
-          <div className="relative min-w-0 max-w-md flex-1">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              aria-label="Buscar produto ou SKU"
-              className="w-full rounded-lg border border-transparent bg-slate-50 py-2.5 pl-9 pr-3 text-sm text-slate-800 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-2 focus:ring-blue-500/10 dark:bg-white/[0.04] dark:text-white dark:focus:border-blue-400/40 dark:focus:bg-white/[0.06]"
-              placeholder="Buscar produto ou SKU..."
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-            />
-          </div>
+          <SearchField
+            ariaLabel="Buscar produto ou SKU"
+            className="min-w-0 max-w-md flex-1"
+            onChange={setBusca}
+            placeholder="Buscar produto ou SKU..."
+            value={busca}
+          />
           <p aria-live="polite" className="text-xs text-slate-500">
             {filtrados.length} de {produtos.length} produto(s)
           </p>

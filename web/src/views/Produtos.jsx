@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react'
-import { Plus, PackagePlus, PackageMinus, Search, PackageSearch, Pencil, Trash2, TriangleAlert } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { Plus, PackagePlus, PackageMinus, PackageSearch, Pencil, Trash2, TriangleAlert } from 'lucide-react'
 import { api } from '../api.js'
-import { Badge, Modal, PageBanner, Skeleton, Vazio, useToast, fmtMoeda } from '../ui'
+import { Badge, Modal, PageBanner, SearchField, Skeleton, Vazio, useToast, fmtMoeda } from '../ui'
 import { ProductArt } from '../art'
 
 const PODE_EDITAR = ['admin', 'estoquista']
 
 export default function Produtos({ perfil, filialId }) {
+  const [searchParams, setSearchParams] = useSearchParams()
   const [produtos, setProdutos] = useState(null)
   const [busca, setBusca] = useState('')
   const [modal, setModal] = useState(false)
-  const [somenteAlerta, setSomenteAlerta] = useState(false)
+  const somenteAlerta = searchParams.get('alerta') === '1'
   const [editando, setEditando] = useState(null)
   const [excluindo, setExcluindo] = useState(null)
   const [movimento, setMovimento] = useState(null)
@@ -18,6 +20,22 @@ export default function Produtos({ perfil, filialId }) {
   const [salvando, setSalvando] = useState(false)
   const toast = useToast()
   const podeEditar = PODE_EDITAR.includes(perfil)
+
+  function alternarFiltroAlerta() {
+    const parametros = new URLSearchParams(searchParams)
+    if (somenteAlerta) parametros.delete('alerta')
+    else parametros.set('alerta', '1')
+    setSearchParams(parametros, { replace: true })
+  }
+
+  function limparFiltros() {
+    setBusca('')
+    if (somenteAlerta) {
+      const parametros = new URLSearchParams(searchParams)
+      parametros.delete('alerta')
+      setSearchParams(parametros, { replace: true })
+    }
+  }
 
   const carregar = async () => {
     try {
@@ -140,20 +158,17 @@ export default function Produtos({ perfil, filialId }) {
       />
 
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative min-w-0 flex-1 sm:max-w-md">
-          <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
-          <input
-            aria-label="Buscar produtos por nome ou SKU"
-            className="input-dark pl-9"
-            placeholder="Buscar por nome ou SKU..."
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-          />
-        </div>
+        <SearchField
+          ariaLabel="Buscar produtos por nome ou SKU"
+          className="min-w-0 flex-1 sm:max-w-md"
+          onChange={setBusca}
+          placeholder="Buscar por nome ou SKU..."
+          value={busca}
+        />
         <button
           type="button"
           aria-pressed={somenteAlerta}
-          onClick={() => setSomenteAlerta(!somenteAlerta)}
+          onClick={alternarFiltroAlerta}
           className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors ${
             somenteAlerta
               ? 'border-amber-500/40 bg-amber-50 text-amber-800 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200'
@@ -173,7 +188,7 @@ export default function Produtos({ perfil, filialId }) {
             ? 'Não há produtos abaixo do estoque mínimo.'
             : busca ? 'Ajuste a busca ou limpe os filtros.' : 'Cadastre o primeiro produto do catálogo.'}
           acao={busca || somenteAlerta ? (
-            <button type="button" onClick={() => { setBusca(''); setSomenteAlerta(false) }} className="mt-2 text-sm font-medium text-blue-600 hover:underline dark:text-blue-300">
+            <button type="button" onClick={limparFiltros} className="mt-2 text-sm font-medium text-blue-600 hover:underline dark:text-blue-300">
               Limpar filtros
             </button>
           ) : null}

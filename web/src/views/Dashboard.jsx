@@ -219,7 +219,7 @@ export default function Dashboard({ irPara, filialId }) {
             </span>
             <div>
               <p className="font-medium text-amber-800">{resumo.produtos_alerta} produto(s) no estoque mínimo</p>
-              <button onClick={() => irPara('produtos')} className="text-sm text-amber-700/90 underline-offset-2 hover:underline">
+              <button onClick={() => irPara('produtos?alerta=1')} className="text-sm text-amber-700/90 underline-offset-2 hover:underline">
                 ver produtos →
               </button>
             </div>

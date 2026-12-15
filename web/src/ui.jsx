@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { CheckCircle2, AlertTriangle, Info, Sun, Moon } from 'lucide-react'
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
+import { Check, CheckCircle2, AlertTriangle, ChevronDown, Info, Search, Sun, Moon, X } from 'lucide-react'
 import { temaInicial, aplicarTema, alternarTema } from './tema'
 import { CircuitoFundo, GraficoFundo, OndasFundo } from './art'
 
@@ -87,6 +87,269 @@ export function Badge({ cor = 'cinza', children }) {
     <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${cores[cor]}`}>
       {children}
     </span>
+  )
+}
+
+export function SearchField({
+  value,
+  onChange,
+  placeholder,
+  ariaLabel,
+  className = '',
+  compact = false,
+  inputRef,
+  onKeyDown,
+}) {
+  const internalRef = useRef(null)
+  const fieldRef = inputRef || internalRef
+
+  return (
+    <div className={`relative min-w-0 ${className}`}>
+      <Search
+        size={compact ? 15 : 16}
+        aria-hidden="true"
+        className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 ${compact ? 'left-3' : 'left-3.5'}`}
+      />
+      <input
+        ref={fieldRef}
+        type="search"
+        role="searchbox"
+        aria-label={ariaLabel}
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        className={`search-input ${compact ? 'search-input-compact' : ''}`}
+        placeholder={placeholder}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      {value && (
+        <button
+          type="button"
+          aria-label="Limpar busca"
+          onClick={() => {
+            onChange('')
+            fieldRef.current?.focus()
+          }}
+          className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+        >
+          <X size={15} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  )
+}
+
+export function SelectField({
+  id,
+  name,
+  value,
+  defaultValue = '',
+  onChange,
+  options = [],
+  placeholder = 'Selecione uma opção...',
+  ariaLabel,
+  required = false,
+  disabled = false,
+  searchable,
+  className = 'w-full',
+}) {
+  const generatedId = useId()
+  const triggerId = id || `select-${generatedId}`
+  const listId = `${triggerId}-options`
+  const containerRef = useRef(null)
+  const triggerRef = useRef(null)
+  const searchRef = useRef(null)
+  const controlled = value !== undefined
+  const [internalValue, setInternalValue] = useState(String(defaultValue ?? ''))
+  const [aberto, setAberto] = useState(false)
+  const [busca, setBusca] = useState('')
+  const valorAtual = String((controlled ? value : internalValue) ?? '')
+  const opcoes = options.map((option) => ({
+    value: String(option.value ?? ''),
+    label: option.label ?? '',
+    description: option.description || '',
+  }))
+  const selected = opcoes.find((option) => option.value === valorAtual)
+  const permiteBusca = searchable ?? opcoes.length > 5
+  const filtradas = opcoes.filter((option) =>
+    `${option.label} ${option.description}`.toLocaleLowerCase('pt-BR').includes(busca.trim().toLocaleLowerCase('pt-BR')),
+  )
+
+  useEffect(() => {
+    if (!aberto) return undefined
+
+    function fecharFora(event) {
+      if (!containerRef.current?.contains(event.target)) setAberto(false)
+    }
+
+    function fecharComEscape(event) {
+      if (event.key === 'Escape') {
+        setAberto(false)
+        setBusca('')
+        triggerRef.current?.focus()
+      }
+    }
+
+    document.addEventListener('pointerdown', fecharFora)
+    document.addEventListener('keydown', fecharComEscape)
+    return () => {
+      document.removeEventListener('pointerdown', fecharFora)
+      document.removeEventListener('keydown', fecharComEscape)
+    }
+  }, [aberto])
+
+  useEffect(() => {
+    if (aberto && permiteBusca) searchRef.current?.focus()
+  }, [aberto, permiteBusca])
+
+  function selecionar(optionValue) {
+    const nextValue = String(optionValue)
+    if (!controlled) setInternalValue(nextValue)
+    onChange?.(nextValue)
+    setAberto(false)
+    setBusca('')
+    triggerRef.current?.focus()
+  }
+
+  function navegarOpcoes(event) {
+    const teclas = event.currentTarget.tagName === 'INPUT'
+      ? ['ArrowDown']
+      : ['ArrowDown', 'ArrowUp', 'Home', 'End']
+    if (!teclas.includes(event.key)) return
+
+    const itens = Array.from(containerRef.current?.querySelectorAll('[role="option"]') || [])
+    if (itens.length === 0) return
+
+    event.preventDefault()
+    const indiceAtual = itens.indexOf(document.activeElement)
+    if (event.key === 'Home') return itens[0].focus()
+    if (event.key === 'End') return itens[itens.length - 1].focus()
+    if (event.key === 'ArrowDown') return itens[(indiceAtual + 1) % itens.length].focus()
+    itens[(indiceAtual <= 0 ? itens.length : indiceAtual) - 1].focus()
+  }
+
+  return (
+    <div ref={containerRef} className={`relative ${className}`}>
+      {(name || required) && (
+        <select
+          aria-hidden="true"
+          className="sr-only"
+          name={name}
+          onChange={(event) => selecionar(event.target.value)}
+          onInvalid={(event) => {
+            event.preventDefault()
+            setAberto(true)
+            triggerRef.current?.focus()
+          }}
+          required={required}
+          tabIndex={-1}
+          value={valorAtual}
+        >
+          <option value="" />
+          {opcoes.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      )}
+      <button
+        ref={triggerRef}
+        id={triggerId}
+        type="button"
+        aria-label={ariaLabel || selected?.label || placeholder}
+        aria-haspopup="listbox"
+        aria-expanded={aberto}
+        aria-controls={listId}
+        aria-required={required || undefined}
+        disabled={disabled}
+        onClick={() => {
+          setBusca('')
+          setAberto((current) => !current)
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' && !aberto) {
+            event.preventDefault()
+            setAberto(true)
+          }
+        }}
+        className="select-trigger group flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-sm font-medium text-slate-800 shadow-sm transition-all hover:border-blue-400 hover:shadow-md focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-cyan-500/15 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/15 dark:bg-slate-950/50 dark:text-slate-100 dark:hover:border-blue-300/40"
+      >
+        <span className={`min-w-0 flex-1 truncate ${selected ? '' : 'text-slate-500 dark:text-slate-400'}`}>
+          {selected?.label || placeholder}
+        </span>
+        <span className="flex shrink-0 items-center gap-2">
+          {selected && <Check size={15} aria-hidden="true" className="text-blue-600 dark:text-blue-300" />}
+          <ChevronDown
+            size={16}
+            aria-hidden="true"
+            className={`text-slate-500 transition-transform group-hover:text-blue-600 dark:text-slate-400 dark:group-hover:text-blue-300 ${aberto ? 'rotate-180' : ''}`}
+          />
+        </span>
+      </button>
+      {aberto && (
+        <div
+          id={listId}
+          className="anim-fade-up absolute left-0 right-0 top-full z-[70] mt-2 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 dark:border-white/10 dark:bg-[#101827] dark:shadow-black/30"
+        >
+          {permiteBusca && (
+            <div className="border-b border-slate-100 p-3 dark:border-white/[0.08]">
+              <SearchField
+                inputRef={searchRef}
+                ariaLabel={`Buscar ${ariaLabel || 'opção'}`}
+                compact
+                onChange={setBusca}
+                onKeyDown={navegarOpcoes}
+                placeholder="Buscar..."
+                value={busca}
+              />
+              <p className="mt-2 px-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                {filtradas.length} {filtradas.length === 1 ? 'opção encontrada' : 'opções encontradas'}
+              </p>
+            </div>
+          )}
+          {filtradas.length > 0 ? (
+            <div role="listbox" aria-label={ariaLabel || 'Opções disponíveis'} className="max-h-64 space-y-1 overflow-y-auto p-2">
+              {filtradas.map((option) => {
+                const isSelected = option.value === valorAtual
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => selecionar(option.value)}
+                    onKeyDown={navegarOpcoes}
+                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                      isSelected
+                        ? 'bg-blue-50 text-blue-950 dark:bg-blue-400/10 dark:text-white'
+                        : 'text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                      isSelected
+                        ? 'bg-blue-100 text-blue-700 dark:bg-blue-300/15 dark:text-blue-200'
+                        : 'bg-slate-100 text-slate-500 dark:bg-white/[0.06] dark:text-slate-400'
+                    }`}>
+                      <span className="text-xs font-semibold">{option.label.slice(0, 1).toUpperCase()}</span>
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="truncate text-sm font-semibold">{option.label || placeholder}</span>
+                      {option.description && <span className="truncate text-xs text-slate-500 dark:text-slate-400">{option.description}</span>}
+                    </span>
+                    {isSelected && <Check size={17} className="shrink-0 text-blue-600 dark:text-blue-300" />}
+                  </button>
+                )
+              })}
+            </div>
+          ) : (
+            <p role="status" className="px-3 py-8 text-center text-sm text-slate-500 dark:text-slate-400">
+              Nenhuma opção encontrada.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
   )
 }
 
