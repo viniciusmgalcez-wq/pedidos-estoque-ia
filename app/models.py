@@ -102,6 +102,7 @@ class Pedido(Base):
     status: Mapped[StatusPedido] = mapped_column(
         Enum(StatusPedido, name="status_pedido_enum"), default=StatusPedido.rascunho
     )
+    origem: Mapped[str | None] = mapped_column(String(40), nullable=True)
     total_centavos: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -168,6 +169,24 @@ class AuditoriaEvento(Base):
     ip: Mapped[str] = mapped_column(String(64), default="")
     usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VinculoTelegram(Base):
+    """Vínculo de um usuário com um chat do Telegram (1:1 por usuário)."""
+
+    __tablename__ = "vinculos_telegram"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), unique=True)
+    chat_id: Mapped[str] = mapped_column(String(64))
+    horario_resumo: Mapped[str] = mapped_column(String(5), server_default="08:00")
+    ativo: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    usuario: Mapped[Usuario] = relationship(lazy="selectin")
 
 
 class ConfiguracaoEmpresa(Base):
