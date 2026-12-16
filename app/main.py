@@ -13,7 +13,7 @@ from app.database import SessionLocal
 from app.models import Perfil, Usuario, VinculoTelegram
 from app.filiais_svc import garantir_matriz
 from app.mensageria import telegram
-from app.routers import assistente, auditoria, auth, clientes, configuracoes, dashboard, filiais, mensageria, pedidos, produtos
+from app.routers import assistente, auditoria, auth, clientes, configuracoes, dashboard, filiais, lote, mensageria, pedidos, produtos
 from app.security import SecurityHeadersMiddleware, rate_limit_asgi
 
 SENHA_ADMIN_PADRAO = os.environ.get("ADMIN_SENHA_INICIAL", "admin123")
@@ -112,6 +112,7 @@ app.include_router(dashboard.router)
 app.include_router(assistente.router)
 app.include_router(configuracoes.router)
 app.include_router(filiais.router)
+app.include_router(lote.router)
 app.include_router(auditoria.router)
 app.include_router(mensageria.router)
 

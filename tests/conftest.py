@@ -19,17 +19,22 @@ import app.security as security_mod
 security_mod.RATE_LIMIT_DISABLED = True
 security_mod.rate_limiter.reset()
 
-DB_TESTE = "postgresql+asyncpg://app:app@localhost:5432/app_test"
+DB_TESTE = os.environ.get(
+    "DB_TESTE_URL", "postgresql+asyncpg://app:app@localhost:5432/app_test"
+)
+BANCO_TESTE = DB_TESTE.rsplit("/", 1)[-1]
 
 
 @pytest.fixture(scope="session", autouse=True)
 async def _banco_teste():
     # Cria o banco de teste e o schema, uma vez por sessão.
-    admin_engine = create_async_engine("postgresql+asyncpg://app:app@localhost:5432/postgres", isolation_level="AUTOCOMMIT")
+    admin_engine = create_async_engine(
+        "postgresql+asyncpg://app:app@localhost:5432/postgres", isolation_level="AUTOCOMMIT"
+    )
     async with admin_engine.connect() as conn:
-        existe = await conn.execute(text("SELECT 1 FROM pg_database WHERE datname = 'app_test'"))
+        existe = await conn.execute(text(f"SELECT 1 FROM pg_database WHERE datname = '{BANCO_TESTE}'"))
         if existe.scalar() is None:
-            await conn.execute(text("CREATE DATABASE app_test"))
+            await conn.execute(text(f'CREATE DATABASE "{BANCO_TESTE}"'))
     await admin_engine.dispose()
 
     engine = create_async_engine(DB_TESTE)
