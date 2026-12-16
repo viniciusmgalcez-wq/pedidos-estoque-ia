@@ -122,9 +122,9 @@ T-15 fecha com tudo concluído
 | RNF-05 | T-10, T-11, T-12 | testes de recusa com motivo igual ao fluxo das telas |
 
 ## Execução
-- [ ] T-01
-- [ ] T-02
-- [ ] T-03
+- [x] T-01 (9796d5a, 8b2ea14)
+- [x] T-02 (73170a4)
+- [x] T-03 (3780854)
 - [ ] T-04
 - [ ] T-05
 - [ ] T-06
@@ -132,7 +132,7 @@ T-15 fecha com tudo concluído
 - [ ] T-08
 - [ ] T-09
 - [ ] T-10
-- [ ] T-11
+- [x] T-11 (cccce34)
 - [ ] T-12
 - [ ] T-13
 - [ ] T-14
