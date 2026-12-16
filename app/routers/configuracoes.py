@@ -310,3 +310,29 @@ async def remover_vinculo(
         usuario_id=admin.id,
     )
     return None
+
+
+@router.post("/telegram/resumo-teste")
+async def resumo_teste(
+    request: Request,
+    admin: Usuario = Depends(exige_perfil(Perfil.admin)),
+    db: AsyncSession = Depends(get_db),
+):
+    """RF-10: gera e envia IMEDIATAMENTE o resumo diário do próprio admin,
+    para observação manual (texto por regras, sem LLM — RNF-01).
+
+    Degrada (constitution nº 7): sem vínculo ativo ou falha de envio responde
+    200 com enviado=false e o motivo (chat nunca exposto por inteiro)."""
+    from app.mensageria import resumo as resumo_svc
+
+    texto = await resumo_svc.gerar_resumo(db, admin)
+    ok, motivo = await telegram.enviar_para_usuario(db, admin.id, texto)
+    await auditoria.registrar(
+        db,
+        acao="telegram.resumo_teste",
+        recurso="vinculos_telegram",
+        detalhe=f"usuario_id={admin.id} {'ok' if ok else 'falhou: ' + motivo[:120]}",
+        ip=cliente_ip(request),
+        usuario_id=admin.id,
+    )
+    return {"enviado": ok, "detalhe": motivo, "texto": texto}

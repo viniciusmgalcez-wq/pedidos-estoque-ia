@@ -659,3 +659,353 @@ async def test_main_registra_handler_do_copiloto():
     assert "definir_handler" in codigo_fonte
     assert "copiloto" in codigo_fonte
 
+
+# ---------------------------------------------------------------------------
+# T-14 — Resumo diário por perfil com horário configurável (RF-10, sem LLM — RNF-01)
+# ---------------------------------------------------------------------------
+
+from datetime import date, datetime, timedelta, timezone  # noqa: E402
+
+from app.mensageria import resumo  # noqa: E402
+from app.models import (  # noqa: E402
+    EstoqueFilial,
+    MovimentacaoEstoque,
+    Produto,
+    StatusPedido,
+    TipoMovimentacao,
+)
+
+
+async def _matriz(db):
+    from app.filiais_svc import garantir_matriz
+
+    return await garantir_matriz(db)
+
+
+async def _produto_em_falta(db, filial_id, sku="SKU-B", nome="Cabo USB", atual=0, minimo=2):
+    p = Produto(sku=sku, nome=nome, preco_centavos=2500, estoque_atual=atual, estoque_minimo=minimo)
+    db.add(p)
+    await db.flush()
+    db.add(
+        EstoqueFilial(
+            produto_id=p.id,
+            filial_id=filial_id,
+            estoque_atual=atual,
+            estoque_minimo=minimo,
+        )
+    )
+    await db.commit()
+    await db.refresh(p)
+    return p
+
+
+# --- gerar_resumo: conteúdo correto por perfil/filial -----------------------
+
+
+@pytest.mark.asyncio
+async def test_gerar_resumo_estoquista_alertas_e_movimentacoes(db, usuarios):
+    """RF-10: estoquista recebe alertas de estoque da filial + movimentações do dia."""
+    matriz = await _matriz(db)
+    est = usuarios["estoquista"]
+    est.filial_id = matriz.id
+    await db.commit()
+
+    produto = await _produto_em_falta(db, matriz.id)
+    db.add(
+        MovimentacaoEstoque(
+            produto_id=produto.id,
+            filial_id=matriz.id,
+            tipo=TipoMovimentacao.saida,
+            quantidade=3,
+            saldo_apos=0,
+            origem_tipo="manual",
+            usuario_id=est.id,
+        )
+    )
+    await db.commit()
+
+    texto = await resumo.gerar_resumo(db, est)
+    assert "Resumo" in texto
+    assert matriz.nome in texto
+    assert "SKU-B" in texto  # alerta de estoque da filial
+    assert "Cabo USB" in texto
+    assert "ovimenta" in texto  # movimentações do dia
+    assert "saida" in texto
+    assert "3 un" in texto or "qtd 3" in texto or "× 3" in texto
+
+
+@pytest.mark.asyncio
+async def test_gerar_resumo_vendedor_pedidos_do_dia_e_rascunhos(db, usuarios, cliente):
+    """RF-10: vendedor recebe pedidos do dia (criados/confirmados) e rascunhos próprios — sem alertas de estoque."""
+    matriz = await _matriz(db)
+    vend = usuarios["vendedor"]
+    vend.filial_id = matriz.id
+    await db.commit()
+
+    agora = datetime.now(timezone.utc)
+    ontem = agora - timedelta(days=1)
+    db.add(
+        Pedido(
+            cliente_id=cliente.id,
+            vendedor_id=vend.id,
+            filial_id=matriz.id,
+            status=StatusPedido.confirmado,
+            total_centavos=15000,
+            created_at=agora,
+        )
+    )
+    db.add(
+        Pedido(
+            cliente_id=cliente.id,
+            vendedor_id=vend.id,
+            filial_id=matriz.id,
+            status=StatusPedido.rascunho,
+            total_centavos=20000,
+            created_at=agora,
+        )
+    )
+    # pedido de ONTEM (confirmado) — não entra em "pedidos de hoje"
+    db.add(
+        Pedido(
+            cliente_id=cliente.id,
+            vendedor_id=vend.id,
+            filial_id=matriz.id,
+            status=StatusPedido.confirmado,
+            total_centavos=99900,
+            created_at=ontem,
+        )
+    )
+    await db.commit()
+
+    texto = await resumo.gerar_resumo(db, vend)
+    assert "R$ 150,00" in texto  # pedido confirmado de hoje
+    assert "R$ 999,00" not in texto  # pedido de ontem fora
+    assert "ascunho" in texto  # rascunhos próprios
+    assert "R$ 200,00" in texto
+    assert "SKU-B" not in texto  # vendedor não recebe alerta de estoque
+    assert "Alertas" not in texto
+
+
+@pytest.mark.asyncio
+async def test_gerar_resumo_admin_recebe_alertas_e_contadores_gerais(db, usuarios, cliente):
+    """RF-10: admin recebe (também) contadores gerais da filial, além de alertas e movimentações."""
+    matriz = await _matriz(db)
+    admin = usuarios["admin"]
+    admin.filial_id = matriz.id
+    await db.commit()
+
+    produto = await _produto_em_falta(db, matriz.id)
+    db.add(
+        MovimentacaoEstoque(
+            produto_id=produto.id,
+            filial_id=matriz.id,
+            tipo=TipoMovimentacao.entrada,
+            quantidade=10,
+            saldo_apos=10,
+            origem_tipo="manual",
+            usuario_id=admin.id,
+        )
+    )
+    db.add(
+        Pedido(
+            cliente_id=cliente.id,
+            vendedor_id=usuarios["vendedor"].id,
+            filial_id=matriz.id,
+            status=StatusPedido.rascunho,
+            total_centavos=5000,
+        )
+    )
+    await db.commit()
+
+    texto = await resumo.gerar_resumo(db, admin)
+    assert "SKU-B" in texto  # alertas da filial
+    assert "ovimenta" in texto
+    assert "isão geral" in texto  # contadores gerais da filial
+    assert "1" in texto  # contagens presentes
+
+
+# --- enviar_resumos: controle diário (envia UMA vez por dia) ----------------
+
+
+@pytest.fixture
+def resumo_enviar_mock(monkeypatch):
+    """Captura chamadas de enviar_mensagem feitas pelo módulo resumo."""
+    enviados = []
+
+    async def fake_enviar(texto, chat_id=None):
+        enviados.append({"texto": texto, "chat_id": chat_id})
+        return {"ok": True}
+
+    monkeypatch.setattr("app.mensageria.resumo.enviar_mensagem", fake_enviar)
+    return enviados
+
+
+@pytest.fixture
+def relogio_fixe(monkeypatch):
+    """Fixa agora_utc() em 2026-12-14 10:00 UTC para testes determinísticos."""
+    fixo = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(resumo, "agora_utc", lambda: fixo)
+    return fixo
+
+
+@pytest.mark.asyncio
+async def test_enviar_resumos_envia_uma_vez_por_dia(db, usuarios, resumo_enviar_mock, relogio_fixe, monkeypatch):
+    """RF-10: horario_resumo vencido envia; segunda chamada no mesmo dia NÃO reenvia."""
+    db.add(VinculoTelegram(usuario_id=usuarios["vendedor"].id, chat_id="111", horario_resumo="09:00"))
+    db.add(VinculoTelegram(usuario_id=usuarios["estoquista"].id, chat_id="222", horario_resumo="23:59"))
+    await db.commit()
+
+    n1 = await resumo.enviar_resumos(db)
+    assert n1 == 1  # só o vínculo com horário já vencido (09:00 <= 10:00)
+    assert [e["chat_id"] for e in resumo_enviar_mock] == ["111"]
+
+    n2 = await resumo.enviar_resumos(db)
+    assert n2 == 0
+    assert len(resumo_enviar_mock) == 1  # não reenviou no mesmo dia
+
+    vinculo = await db.scalar(select(VinculoTelegram).where(VinculoTelegram.chat_id == "111"))
+    assert vinculo.ultimo_resumo_enviado == date(2026, 12, 14)
+    # o do estoquista (horário futuro) continua sem marca de envio
+    futuro = await db.scalar(select(VinculoTelegram).where(VinculoTelegram.chat_id == "222"))
+    assert futuro.ultimo_resumo_enviado is None
+
+    # mudando o relógio para o dia seguinte, o estoquista ainda não (23:59 > 10:00)…
+    n3 = await resumo.enviar_resumos(db)
+    assert n3 == 0
+    # …e o vendedor só reenvia no dia seguinte
+    monkeypatch.setattr(
+        resumo, "agora_utc", lambda: datetime(2026, 12, 15, 9, 0, tzinfo=timezone.utc)
+    )
+    n4 = await resumo.enviar_resumos(db)
+    assert n4 == 1
+    assert len(resumo_enviar_mock) == 2
+    assert resumo_enviar_mock[-1]["chat_id"] == "111"
+
+
+@pytest.mark.asyncio
+async def test_enviar_resumos_falha_nao_marca_enviado(db, usuarios, relogio_fixe, monkeypatch):
+    """Constitution nº 7: falha de envio degrada — não marca enviado, tenta de novo no próximo ciclo."""
+    tentativas = []
+
+    async def fake_enviar(texto, chat_id=None):
+        tentativas.append(chat_id)
+        raise resumo.TelegramErro("Telegram HTTP 500: boom")
+
+    monkeypatch.setattr("app.mensageria.resumo.enviar_mensagem", fake_enviar)
+    db.add(VinculoTelegram(usuario_id=usuarios["vendedor"].id, chat_id="333", horario_resumo="08:00"))
+    await db.commit()
+
+    n1 = await resumo.enviar_resumos(db)
+    assert n1 == 0
+    vinculo = await db.scalar(select(VinculoTelegram).where(VinculoTelegram.chat_id == "333"))
+    assert vinculo.ultimo_resumo_enviado is None  # não marcou
+
+    n2 = await resumo.enviar_resumos(db)
+    assert n2 == 0
+    assert len(tentativas) == 2  # tentou de novo no próximo ciclo
+
+
+@pytest.mark.asyncio
+async def test_enviar_resumos_ignora_usuario_inativo(db, usuarios, resumo_enviar_mock, relogio_fixe):
+    """Vínculo ativo de usuário inativo não recebe resumo."""
+    usu = usuarios["vendedor"]
+    usu.ativo = False
+    db.add(VinculoTelegram(usuario_id=usu.id, chat_id="444", horario_resumo="08:00"))
+    await db.commit()
+
+    n = await resumo.enviar_resumos(db)
+    assert n == 0
+    assert resumo_enviar_mock == []
+
+
+# --- agendador: kill switch + ciclo por minuto ------------------------------
+
+
+@pytest.mark.asyncio
+async def test_agendador_kill_switch_reutiliza_telegram_polling_disabled(monkeypatch):
+    """Kill switch documentado: TELEGRAM_POLLING_DISABLED=1 desliga polling E o agendador de resumos."""
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "telegram_polling_disabled", True)
+    assert resumo.iniciar_agendador() is None
+    assert resumo._task is None
+
+
+@pytest.mark.asyncio
+async def test_agendador_roda_a_cada_ciclo_e_para_limpo(monkeypatch):
+    """O loop chama enviar_resumos a cada ciclo e é cancelável (shutdown limpo)."""
+    chamadas = []
+
+    async def fake_enviar_resumos(db=None):
+        chamadas.append(1)
+        if len(chamadas) >= 2:
+            raise asyncio.CancelledError()
+
+    monkeypatch.setattr(resumo, "enviar_resumos", fake_enviar_resumos)
+
+    class _SessaoDummy:
+        async def __aenter__(self):
+            return None
+
+        async def __aexit__(self, *args):
+            return False
+
+    with pytest.raises(asyncio.CancelledError):
+        await resumo._loop_agendador(intervalo_s=0.01, fabrica_db=_SessaoDummy)
+    assert len(chamadas) == 2
+
+
+@pytest.mark.asyncio
+async def test_lifespan_inicia_e_para_agendador(monkeypatch):
+    """main.py: lifespan cria a task do agendador e o shutdown a cancela."""
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "telegram_polling_disabled", False)
+    monkeypatch.setattr(cfg, "telegram_bot_token", "")  # polling fica desligado; só o agendador sobe
+    monkeypatch.setattr(cfg, "telegram_chat_id", "")
+
+    import app.main as main_mod
+
+    async def _noop(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(main_mod, "_garantir_admin", _noop)
+    monkeypatch.setattr(main_mod, "_migrar_chat_legado", _noop)
+
+    async with main_mod.app.router.lifespan_context(main_mod.app):
+        assert resumo._task is not None and not resumo._task.done()
+    assert resumo._task is None  # shutdown limpo
+
+
+# --- endpoint de teste do resumo (observação manual do RF-10) ---------------
+
+
+@pytest.mark.asyncio
+async def test_endpoint_resumo_teste_admin_envia_imediatamente(cliente_http, headers, usuarios, enviar_mock):
+    """POST /configuracoes/telegram/resumo-teste (admin): gera e envia o resumo do próprio admin."""
+    admin = usuarios["admin"]
+    criar = await cliente_http.post(
+        "/configuracoes/telegram/vinculos",
+        headers=headers("admin"),
+        json={"usuario_id": admin.id, "chat_id": CHAT_TESTE},
+    )
+    assert criar.status_code == 201, criar.text
+
+    resp = await cliente_http.post("/configuracoes/telegram/resumo-teste", headers=headers("admin"))
+    assert resp.status_code == 200, resp.text
+    corpo = resp.json()
+    assert corpo["enviado"] is True
+    assert "Resumo" in corpo["texto"]
+    assert len(enviar_mock) == 2  # 1º: teste do vínculo; 2º: o resumo em si
+
+    # vendedor não pode (endpoint é admin)
+    proibido = await cliente_http.post("/configuracoes/telegram/resumo-teste", headers=headers("vendedor"))
+    assert proibido.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_endpoint_resumo_teste_sem_vinculo_degrada(cliente_http, headers, usuarios, enviar_mock):
+    """Sem vínculo ativo, responde 200 com enviado=False (degrada, não quebra — constitution nº 7)."""
+    resp = await cliente_http.post("/configuracoes/telegram/resumo-teste", headers=headers("admin"))
+    assert resp.status_code == 200
+    corpo = resp.json()
+    assert corpo["enviado"] is False
+    assert "vínculo" in corpo["detalhe"].lower()

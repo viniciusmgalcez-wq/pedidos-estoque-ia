@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.database import SessionLocal
 from app.models import Perfil, Usuario, VinculoTelegram
 from app.filiais_svc import garantir_matriz
-from app.mensageria import copiloto, polling, telegram
+from app.mensageria import copiloto, polling, resumo, telegram
 from app.routers import assistente, auditoria, auth, clientes, configuracoes, dashboard, filiais, lote, mensageria, pedidos, produtos
 from app.security import SecurityHeadersMiddleware, rate_limit_asgi
 
@@ -85,10 +85,14 @@ async def lifespan(app: FastAPI):
     polling.definir_handler(copiloto.handler)
     # T-06: task de long polling do Telegram (kill switch: TELEGRAM_POLLING_DISABLED=1)
     task_polling = polling.iniciar_polling()
+    # T-14 (RF-10): agendador do resumo diário — chama enviar_resumos a cada minuto.
+    # Kill switch reutilizado: TELEGRAM_POLLING_DISABLED=1 desativa polling E este agendador.
+    task_resumos = resumo.iniciar_agendador()
     try:
         yield
     finally:
         await polling.parar_polling(task_polling)
+        await resumo.parar_agendador(task_resumos)
 
 
 app = FastAPI(title="Pedidos & Estoque IA", version="0.2.0", lifespan=lifespan)

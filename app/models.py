@@ -1,8 +1,9 @@
 import enum
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     Enum,
     ForeignKey,
@@ -181,6 +182,8 @@ class VinculoTelegram(Base):
     chat_id: Mapped[str] = mapped_column(String(64))
     horario_resumo: Mapped[str] = mapped_column(String(5), server_default="08:00")
     ativo: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    # T-14 (RF-10): data UTC do último resumo diário enviado — garante no máximo 1 envio/dia
+    ultimo_resumo_enviado: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
