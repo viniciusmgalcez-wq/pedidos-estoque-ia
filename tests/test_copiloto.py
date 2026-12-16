@@ -1,7 +1,8 @@
 """Testes de integração do copiloto Telegram (vínculos e origem de pedidos) — T-02."""
 
 import pytest
-from sqlalchemy import select
+import pytest_asyncio  # noqa: E402
+from sqlalchemy import select  # noqa: E402
 from sqlalchemy.exc import IntegrityError
 
 from app.models import Pedido, Usuario, VinculoTelegram
@@ -418,7 +419,9 @@ async def test_api_sobe_com_task_ativa_e_shutdown_limpo(monkeypatch):
     async def handler(mensagem, chat_id, db):
         recebidos.append((mensagem["texto"], chat_id))
 
-    monkeypatch.setattr(polling, "_handler", handler)
+    # T-07: o lifespan registra copiloto.handler via definir_handler(),
+    # sobrescrevendo polling._handler — interceptamos no ponto certo.
+    monkeypatch.setattr(copiloto, "handler", handler)
 
     offsets = []
     updates = [
@@ -442,3 +445,217 @@ async def test_api_sobe_com_task_ativa_e_shutdown_limpo(monkeypatch):
     # offset avança para último update_id + 1
     assert offsets[0] == 0
     assert 102 in offsets
+
+
+# ---------------------------------------------------------------------------
+# T-07 — Comandos determinísticos e recusa de chat desconhecido (RF-02, RF-06)
+# ---------------------------------------------------------------------------
+
+from app import auditoria  # noqa: E402
+from app.mensageria import copiloto, polling as polling_mod  # noqa: E402
+from app.models import AuditoriaEvento, EstoqueFilial, Filial  # noqa: E402
+
+CHAT_VINCULADO = "5511999990000"
+
+
+@pytest_asyncio.fixture
+async def chat_vinculado(db, usuarios):
+    """Cria vínculo ativo para o chat usado nos testes do handler."""
+    vinculo = VinculoTelegram(usuario_id=usuarios["vendedor"].id, chat_id=CHAT_VINCULADO)
+    db.add(vinculo)
+    await db.commit()
+    return vinculo
+
+
+@pytest.fixture
+async def segunda_filial(db):
+    filial = Filial(codigo="F2", nome="Filial Oeste", cidade="Campinas", uf="SP", ativa=True)
+    db.add(filial)
+    await db.commit()
+    await db.refresh(filial)
+    return filial
+
+
+@pytest.fixture
+async def pedido_com_itens(db, usuarios, cliente, produto):
+    from app.models import ItemPedido, Pedido
+
+    pedido = Pedido(
+        cliente_id=cliente.id,
+        vendedor_id=usuarios["vendedor"].id,
+        origem="web",
+        total_centavos=45000,
+    )
+    db.add(pedido)
+    await db.flush()
+    db.add(
+        ItemPedido(
+            pedido_id=pedido.id,
+            produto_id=produto.id,
+            quantidade=3,
+            preco_unitario_centavos=15000,
+        )
+    )
+    await db.commit()
+    await db.refresh(pedido)
+    return pedido
+
+
+@pytest.fixture
+def enviar_mock(monkeypatch):
+    """Captura as chamadas de telegram.enviar_mensagem feitas pelo copiloto."""
+    enviados = []
+
+    async def fake_enviar(texto, chat_id=None):
+        enviados.append({"texto": texto, "chat_id": chat_id})
+        return {"ok": True}
+
+    monkeypatch.setattr("app.mensageria.telegram.enviar_mensagem", fake_enviar)
+    return enviados
+
+
+# --- RF-02: chat desconhecido -----------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_chat_desconhecido_responde_amigavel_e_audita(db, enviar_mock):
+    """RF-02: chat sem vínculo → resposta amigável, nada executado, auditoria com chat mascarado."""
+    await copiloto.handler(polling_mod.parse_mensagem("/estoque SKU-A"), "9988776655", db)
+
+    assert len(enviar_mock) == 1
+    resposta = enviar_mock[0]["texto"]
+    assert enviar_mock[0]["chat_id"] == "9988776655"
+    assert "admin" in resposta.lower()
+    # nenhum dado do sistema vazou na resposta
+    assert "SKU-A" not in resposta
+    assert "Teclado" not in resposta
+
+    evento = await db.scalar(
+        select(AuditoriaEvento).where(AuditoriaEvento.acao == "copiloto.chat_desconhecido")
+    )
+    assert evento is not None
+    assert "9988776655" not in evento.detalhe  # chat nunca por inteiro (constitution nº 6)
+    assert "…" in evento.detalhe
+
+
+@pytest.mark.asyncio
+async def test_chat_desconhecido_vinculo_inativo_tambem_recusa(db, usuarios, enviar_mock):
+    """Vínculo existente porém inativo → trata como chat desconhecido."""
+    db.add(VinculoTelegram(usuario_id=usuarios["admin"].id, chat_id="4444", ativo=False))
+    await db.commit()
+
+    await copiloto.handler(polling_mod.parse_mensagem("/ajuda"), "4444", db)
+
+    assert len(enviar_mock) == 1
+    assert "admin" in enviar_mock[0]["texto"].lower()
+    evento = await db.scalar(
+        select(AuditoriaEvento).where(AuditoriaEvento.acao == "copiloto.chat_desconhecido")
+    )
+    assert evento is not None
+
+
+# --- RF-06: comandos determinísticos (sem LLM) -------------------------------
+
+
+@pytest.mark.asyncio
+async def test_ajuda_lista_comandos(db, chat_vinculado, enviar_mock):
+    await copiloto.handler(polling_mod.parse_mensagem("/ajuda"), CHAT_VINCULADO, db)
+
+    assert len(enviar_mock) == 1
+    texto = enviar_mock[0]["texto"]
+    assert "/estoque" in texto and "/pedidos" in texto and "/ajuda" in texto
+
+
+@pytest.mark.asyncio
+async def test_comando_desconhecido_sugere_ajuda(db, chat_vinculado, enviar_mock):
+    await copiloto.handler(polling_mod.parse_mensagem("/zzz nada"), CHAT_VINCULADO, db)
+
+    assert len(enviar_mock) == 1
+    assert "/ajuda" in enviar_mock[0]["texto"]
+
+
+@pytest.mark.asyncio
+async def test_estoque_responde_por_todas_as_filiais_ativas(
+    db, chat_vinculado, enviar_mock, produto, segunda_filial
+):
+    """RF-06: /estoque <sku> traz nome, filial, estoque, mínimo e status por filial ativa."""
+    db.add(
+        EstoqueFilial(
+            produto_id=produto.id, filial_id=segunda_filial.id, estoque_atual=0, estoque_minimo=3
+        )
+    )
+    await db.commit()
+
+    await copiloto.handler(polling_mod.parse_mensagem("/estoque SKU-A"), CHAT_VINCULADO, db)
+
+    assert len(enviar_mock) == 1
+    texto = enviar_mock[0]["texto"]
+    assert "Teclado" in texto
+    assert "Matriz" in texto and "Filial Oeste" in texto
+    assert "SKU-A" in texto
+    assert "0" in texto and "3" in texto  # estoque e mínimo da filial em crítico
+
+
+@pytest.mark.asyncio
+async def test_estoque_sku_inexistente_responde_amigavel(db, chat_vinculado, enviar_mock):
+    await copiloto.handler(polling_mod.parse_mensagem("/estoque NAO-EXISTE"), CHAT_VINCULADO, db)
+
+    assert len(enviar_mock) == 1
+    assert "NAO-EXISTE" in enviar_mock[0]["texto"]
+
+
+@pytest.mark.asyncio
+async def test_estoque_sem_argumento_pede_sku(db, chat_vinculado, enviar_mock):
+    await copiloto.handler(polling_mod.parse_mensagem("/estoque"), CHAT_VINCULADO, db)
+
+    assert len(enviar_mock) == 1
+    assert "SKU" in enviar_mock[0]["texto"]
+
+
+@pytest.mark.asyncio
+async def test_pedidos_mostra_dados_reais(
+    db, chat_vinculado, enviar_mock, pedido_com_itens, cliente
+):
+    """RF-06: /pedidos <n> com dados reais do banco, sem LLM (RNF-01)."""
+    await copiloto.handler(
+        polling_mod.parse_mensagem(f"/pedidos {pedido_com_itens.id}"), CHAT_VINCULADO, db
+    )
+
+    assert len(enviar_mock) == 1
+    texto = enviar_mock[0]["texto"]
+    assert str(pedido_com_itens.id) in texto
+    assert cliente.nome in texto
+    assert "rascunho" in texto.lower()  # status do pedido
+    assert "Teclado" in texto  # item
+    assert "450,00" in texto  # total formatado
+
+
+@pytest.mark.asyncio
+async def test_pedidos_inexistente_responde_amigavel(db, chat_vinculado, enviar_mock):
+    await copiloto.handler(polling_mod.parse_mensagem("/pedidos 999999"), CHAT_VINCULADO, db)
+
+    assert len(enviar_mock) == 1
+    assert "999999" in enviar_mock[0]["texto"]
+
+
+@pytest.mark.asyncio
+async def test_mensagem_livre_sugere_ajuda(db, chat_vinculado, enviar_mock):
+    """Texto livre ainda não tem LLM nesta task (RNF-01) → resposta determinística."""
+    await copiloto.handler(polling_mod.parse_mensagem("estoque do MOT-0450?"), CHAT_VINCULADO, db)
+
+    assert len(enviar_mock) == 1
+    assert "/ajuda" in enviar_mock[0]["texto"]
+    assert "MOT-0450" not in enviar_mock[0]["texto"]
+
+
+@pytest.mark.asyncio
+async def test_main_registra_handler_do_copiloto():
+    """O lifespan do app/main.py registra o handler da T-07 via definir_handler()."""
+    import inspect
+
+    import app.main as main_mod
+
+    codigo_fonte = inspect.getsource(main_mod.lifespan)
+    assert "definir_handler" in codigo_fonte
+    assert "copiloto" in codigo_fonte
+
