@@ -13,6 +13,10 @@ Regras:
   contexto de filial, então responde por todas;
 - /pedidos <n> → número, cliente, status, total e itens (limitado a 200
   linhas, apenas SELECT);
+- /reposicao → sugestões de reposição da filial do usuário vinculado
+  (T-09/RF-07, cálculo em app/mensageria/reposicao.py); a lista numerada
+  fica em cache em memória (chat_id → lista, com TTL) para a confirmação
+  da T-10;
 - /ajuda → lista de comandos e exemplos;
 - comando desconhecido → sugere /ajuda;
 - texto livre (chat vinculado, T-08/RF-05) → usa a MESMA função de
@@ -29,13 +33,14 @@ Falha de envio degrada com log, sem quebrar o polling (constitution nº 7).
 from __future__ import annotations
 
 import logging
+import time
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import auditoria
 from app.assistente.orquestrador import PerguntaErro, perguntar
-from app.mensageria import telegram
+from app.mensageria import reposicao, telegram
 from app.models import (
     Cliente,
     EstoqueFilial,
@@ -50,6 +55,30 @@ from app.models import (
 log = logging.getLogger("mensageria.copiloto")
 
 LIMITE_ITENS_PEDIDO = 200
+LIMITE_SUGESTOES = 30  # linhas de /reposicao por mensagem (limite do Telegram)
+
+# Cache em memória das sugestões listadas por /reposicao (T-09), para a
+# confirmação numerada da T-10: chat_id → (timestamp monotônico, lista de
+# sugestões). Entradas expiram após TTL_CACHE_REPOSICAO segundos.
+TTL_CACHE_REPOSICAO = 900  # 15 minutos
+_CACHE_REPOSICAO: dict[str, tuple[float, list[dict]]] = {}
+
+
+def guardar_sugestoes_cache(chat_id: str, sugestoes: list[dict]) -> None:
+    """Guarda a lista numerada do /reposicao para a confirmação da T-10."""
+    _CACHE_REPOSICAO[chat_id] = (time.monotonic(), sugestoes)
+
+
+def obter_sugestoes_cache(chat_id: str) -> list[dict] | None:
+    """Devolve a lista em cache do chat, ou None se inexistente/expirada."""
+    entrada = _CACHE_REPOSICAO.get(chat_id)
+    if entrada is None:
+        return None
+    timestamp, sugestoes = entrada
+    if time.monotonic() - timestamp > TTL_CACHE_REPOSICAO:
+        _CACHE_REPOSICAO.pop(chat_id, None)
+        return None
+    return sugestoes
 
 # Limites da resposta da consulta livre (RF-05): o Telegram aceita ~4096
 # caracteres por mensagem; deixamos folga e truncamos a tabela antes.
@@ -191,6 +220,8 @@ def _responder_ajuda() -> str:
         "   Ex.: <code>/estoque MOT-0450</code>\n\n"
         "🧾 <code>/pedidos &lt;número&gt;</code> — dados e itens de um pedido\n"
         "   Ex.: <code>/pedidos 42</code>\n\n"
+        "📦 <code>/reposicao</code> — sugestões de reposição da sua filial\n"
+        "   Ex.: <code>/reposicao</code>\n\n"
         "❓ <code>/ajuda</code> — mostra esta lista"
     )
 
@@ -200,6 +231,60 @@ def _responder_desconhecido(comando: str) -> str:
         f"🤷 Não conheço o comando <code>/{telegram.escapar_html(comando)}</code>.\n"
         "Envie <code>/ajuda</code> para ver o que posso responder."
     )
+
+
+# --- reposição (RF-07, T-09) ----------------------------------------------------
+
+
+def _rotulo_urgencia(urgencia: str) -> str:
+    return "CRÍTICO" if urgencia == "critico" else "ATENÇÃO"
+
+
+def _formatar_sugestao(indice: int, sugestao: dict) -> str:
+    """Linha numerada de uma sugestão (HTML do Telegram)."""
+    consumo = f"{sugestao['consumo_medio']:.1f}".replace(".", ",")
+    linha = (
+        f"{indice}. <b>{telegram.escapar_html(sugestao['sku'])}</b> — "
+        f"{telegram.escapar_html(sugestao['produto'])} · "
+        f"estoque {sugestao['estoque_atual']}/{sugestao['minimo']} · "
+        f"consumo {consumo}/dia"
+    )
+    if sugestao["sugerido"] > 0:
+        linha += f" · sugerido {sugestao['sugerido']}"
+    else:
+        linha += " · sem sugestão (estoque baixo)"
+    linha += f" · <b>{_rotulo_urgencia(sugestao['urgencia'])}</b>"
+    return linha
+
+
+async def _responder_reposicao(db: AsyncSession, chat_id: str, vinculo: VinculoTelegram) -> str:
+    """/reposicao: sugestões da filial do usuário vinculado (RF-07, somente SELECT)."""
+    usuario = await db.get(Usuario, vinculo.usuario_id)
+    if usuario is None or usuario.filial_id is None:
+        return (
+            "🏬 Seu usuário não está vinculado a uma filial no sistema.\n"
+            "Peça a um administrador para definir a sua filial e tente novamente."
+        )
+
+    sugestoes = await reposicao.sugerir_reposicao(db, usuario.filial_id)
+    if not sugestoes:
+        return "✅ Nenhum produto abaixo do estoque mínimo na sua filial no momento."
+
+    # guarda a lista numerada em cache (chat_id → lista) para a confirmação da T-10
+    guardar_sugestoes_cache(chat_id, sugestoes)
+
+    visiveis = sugestoes[:LIMITE_SUGESTOES]
+    linhas = [_formatar_sugestao(i + 1, s) for i, s in enumerate(visiveis)]
+    if len(sugestoes) > LIMITE_SUGESTOES:
+        linhas.append(f"ℹ️ Mostrando {LIMITE_SUGESTOES} de {len(sugestoes)} produto(s).")
+    partes = [
+        "📦 <b>Sugestões de reposição</b>",
+        *linhas,
+        "",
+        "Para confirmar uma reposição, responda: <code>confirmar reposição &lt;número&gt;</code>",
+        "Ex.: <code>confirmar reposição 1</code>",
+    ]
+    return "\n".join(partes)
 
 
 # --- consulta livre (RF-05, T-08) ----------------------------------------------
@@ -331,6 +416,8 @@ async def handler(mensagem: dict, chat_id: str, db: AsyncSession) -> None:
         resposta = await _responder_estoque(db, argumentos)
     elif comando == "pedidos":
         resposta = await _responder_pedidos(db, argumentos)
+    elif comando == "reposicao":
+        resposta = await _responder_reposicao(db, chat_id, vinculo)
     elif comando == "ajuda":
         resposta = _responder_ajuda()
     else:

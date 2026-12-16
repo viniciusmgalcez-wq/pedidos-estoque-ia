@@ -1169,3 +1169,259 @@ def test_formatar_tabela_escapa_html_e_celula_longa():
 def test_formatar_tabela_sem_resultados():
     tabela = copiloto._formatar_tabela(["nome"], [])
     assert "sem resultados" in tabela.lower()
+
+
+# ---------------------------------------------------------------------------
+# T-09 — Sugestão de reposição: cálculo, cliente especial e comando (RF-07)
+# ---------------------------------------------------------------------------
+
+from app.mensageria import reposicao as reposicao_mod  # noqa: E402
+from app.models import Cliente  # noqa: E402
+
+
+def _agora():
+    from app.mensageria.resumo import agora_utc
+
+    return agora_utc()
+
+
+async def _produto_com_estoque(db, filial, sku, nome, estoque, minimo, saidas=0, antiga=False):
+    """Cria produto + estoque_filial + movimentações sintéticas de saída.
+
+    `saidas` = soma das quantidades de saída nos últimos 60 dias (1 mov.).
+    `antiga` = adiciona saída de 500 un. há 90 dias (fora da janela) e uma
+    entrada de 1000 (nunca conta como consumo).
+    """
+    p = Produto(sku=sku, nome=nome, preco_centavos=1000, estoque_atual=estoque, estoque_minimo=minimo)
+    db.add(p)
+    await db.flush()
+    db.add(
+        EstoqueFilial(
+            produto_id=p.id, filial_id=filial.id, estoque_atual=estoque, estoque_minimo=minimo
+        )
+    )
+    if saidas:
+        db.add(
+            MovimentacaoEstoque(
+                produto_id=p.id,
+                filial_id=filial.id,
+                tipo=TipoMovimentacao.saida,
+                quantidade=saidas,
+                saldo_apos=max(0, estoque - saidas),
+            )
+        )
+    if antiga:
+        db.add(
+            MovimentacaoEstoque(
+                produto_id=p.id,
+                filial_id=filial.id,
+                tipo=TipoMovimentacao.saida,
+                quantidade=500,
+                saldo_apos=0,
+                created_at=_agora() - timedelta(days=90),
+            )
+        )
+        db.add(
+            MovimentacaoEstoque(
+                produto_id=p.id,
+                filial_id=filial.id,
+                tipo=TipoMovimentacao.entrada,
+                quantidade=1000,
+                saldo_apos=1000,
+            )
+        )
+    await db.flush()
+    return p
+
+
+@pytest.mark.asyncio
+async def test_reposicao_consumo_alto_sugere_14_dias_menos_estoque(db, usuarios):
+    """180 un. saídas/60d = 3,0/dia; estoque 5 → sugerido ceil(3*14-5)=37; cobertura 1,7d → crítico."""
+    matriz = await _matriz(db)
+    p = await _produto_com_estoque(db, matriz, "PAR-100", "Parafuso", 5, 10, saidas=180, antiga=True)
+
+    sugestoes = await reposicao_mod.sugerir_reposicao(db, matriz.id)
+
+    assert len(sugestoes) == 1
+    s = sugestoes[0]
+    assert s["sku"] == "PAR-100"
+    assert s["produto"] == "Parafuso"
+    assert s["estoque_atual"] == 5
+    assert s["minimo"] == 10
+    # entrada antiga e saída de 90 dias atrás NÃO entram no consumo
+    assert s["consumo_medio"] == pytest.approx(3.0)
+    assert s["cobertura_dias"] == pytest.approx(5 / 3)
+    assert s["sugerido"] == 37
+    assert s["urgencia"] == "critico"
+    await db.refresh(p)
+
+
+@pytest.mark.asyncio
+async def test_reposicao_sem_consumo_lista_sem_sugestao(db, usuarios):
+    """Sem saídas → consumo 0, sem sugestão (sugerido 0, cobertura None), só listado."""
+    matriz = await _matriz(db)
+    await _produto_com_estoque(db, matriz, "SEM-01", "Produto parado", 2, 5)
+
+    sugestoes = await reposicao_mod.sugerir_reposicao(db, matriz.id)
+
+    assert len(sugestoes) == 1
+    s = sugestoes[0]
+    assert s["consumo_medio"] == 0.0
+    assert s["sugerido"] == 0
+    assert s["cobertura_dias"] is None
+    assert s["urgencia"] == "atencao"
+
+
+@pytest.mark.asyncio
+async def test_reposicao_estoque_zero_e_critico(db, usuarios):
+    """Estoque 0 → urgência crítica independente da cobertura."""
+    matriz = await _matriz(db)
+    await _produto_com_estoque(db, matriz, "ZER-01", "Item zerado", 0, 5, saidas=60)
+
+    sugestoes = await reposicao_mod.sugerir_reposicao(db, matriz.id)
+
+    assert len(sugestoes) == 1
+    s = sugestoes[0]
+    assert s["estoque_atual"] == 0
+    assert s["consumo_medio"] == pytest.approx(1.0)
+    assert s["sugerido"] == 14
+    assert s["urgencia"] == "critico"
+
+
+@pytest.mark.asyncio
+async def test_reposicao_cobertura_6_dias_e_critico(db, usuarios):
+    """Cobertura = 6/1 = 6 dias < 7 → crítico."""
+    matriz = await _matriz(db)
+    await _produto_com_estoque(db, matriz, "COB-06", "Cobertura curta", 6, 10, saidas=60)
+
+    sugestoes = await reposicao_mod.sugerir_reposicao(db, matriz.id)
+
+    assert len(sugestoes) == 1
+    s = sugestoes[0]
+    assert s["cobertura_dias"] == pytest.approx(6.0)
+    assert s["sugerido"] == 8
+    assert s["urgencia"] == "critico"
+
+
+@pytest.mark.asyncio
+async def test_reposicao_cobertura_8_dias_e_atencao(db, usuarios):
+    """Cobertura = 8/1 = 8 dias >= 7 → apenas atenção."""
+    matriz = await _matriz(db)
+    await _produto_com_estoque(db, matriz, "COB-08", "Cobertura ok", 8, 10, saidas=60)
+
+    sugestoes = await reposicao_mod.sugerir_reposicao(db, matriz.id)
+
+    assert len(sugestoes) == 1
+    s = sugestoes[0]
+    assert s["cobertura_dias"] == pytest.approx(8.0)
+    assert s["sugerido"] == 6
+    assert s["urgencia"] == "atencao"
+
+
+@pytest.mark.asyncio
+async def test_reposicao_produto_acima_do_minimo_nao_aparece(db, usuarios):
+    """Só produtos com estoque_atual <= estoque_minimo entram na lista."""
+    matriz = await _matriz(db)
+    await _produto_com_estoque(db, matriz, "OK-01", "Estoque bom", 50, 10, saidas=60)
+
+    sugestoes = await reposicao_mod.sugerir_reposicao(db, matriz.id)
+
+    assert sugestoes == []
+
+
+@pytest.mark.asyncio
+async def test_garantir_cliente_reposicao_e_idempotente(db, usuarios):
+    """Cliente especial criado uma única vez; segunda chamada devolve o MESMO registro."""
+    primeiro = await reposicao_mod.garantir_cliente_reposicao(db)
+    await db.commit()
+    segundo = await reposicao_mod.garantir_cliente_reposicao(db)
+    await db.commit()
+
+    assert segundo.id == primeiro.id
+    assert primeiro.nome == "FORNECEDOR - REPOSIÇÃO"
+    assert primeiro.documento == "00000000000000"
+
+    total = len((await db.execute(select(Cliente).where(Cliente.documento == "00000000000000"))).all())
+    assert total == 1
+
+
+@pytest.mark.asyncio
+async def test_comando_reposicao_lista_sugestoes_da_filial_do_usuario(
+    db, chat_vinculado, enviar_mock, usuarios, segunda_filial
+):
+    """/reposicao: lista numerada só da filial do usuário vinculado, coerente com os dados (RF-07)."""
+    matriz = await _matriz(db)
+    # baixo estoque na filial do usuário (vendedor está na matriz)
+    await _produto_com_estoque(db, matriz, "PAR-1618", "Parafuso sextavado", 5, 10, saidas=180)
+    # baixo estoque em OUTRA filial → não deve aparecer
+    await _produto_com_estoque(db, segunda_filial, "OUT-99", "Produto de outra filial", 0, 5, saidas=60)
+    # estoque bom → não aparece
+    await _produto_com_estoque(db, matriz, "OK-01", "Estoque bom", 50, 10, saidas=60)
+
+    await copiloto.handler(polling_mod.parse_mensagem("/reposicao"), CHAT_VINCULADO, db)
+
+    assert len(enviar_mock) == 1
+    texto = enviar_mock[0]["texto"]
+    assert "1. <b>PAR-1618</b>" in texto
+    assert "Parafuso sextavado" in texto
+    assert "estoque 5/10" in texto
+    assert "consumo 3,0/dia" in texto
+    assert "sugerido 37" in texto
+    assert "CRÍTICO" in texto
+    assert "OUT-99" not in texto  # escopo por filial
+    assert "OK-01" not in texto  # acima do mínimo
+    assert "confirmar" in texto.lower()  # dica de como confirmar (T-10)
+    # auditoria do comando (constitution nº 5)
+    evento = await db.scalar(select(AuditoriaEvento).where(AuditoriaEvento.acao == "copiloto.comando"))
+    assert evento is not None
+
+
+@pytest.mark.asyncio
+async def test_comando_reposicao_guarda_lista_em_cache_para_t10(db, chat_vinculado, enviar_mock):
+    """A lista numerada fica em cache em memória (chat_id → lista) para a T-10 consumir."""
+    matriz = await _matriz(db)
+    await _produto_com_estoque(db, matriz, "PAR-1618", "Parafuso sextavado", 0, 10, saidas=120)
+
+    await copiloto.handler(polling_mod.parse_mensagem("/reposicao"), CHAT_VINCULADO, db)
+
+    em_cache = copiloto.obter_sugestoes_cache(CHAT_VINCULADO)
+    assert em_cache is not None
+    assert len(em_cache) == 1
+    assert em_cache[0]["sku"] == "PAR-1618"
+    assert em_cache[0]["sugerido"] == 28
+    # chat sem sugestões geradas → nada em cache
+    assert copiloto.obter_sugestoes_cache("outro-chat") is None
+
+
+@pytest.mark.asyncio
+async def test_comando_reposicao_sem_estoque_baixo_responde_lista_vazia(db, chat_vinculado, enviar_mock):
+    """Filial sem produto abaixo do mínimo → mensagem amigável, sem CRÍTICO."""
+    copiloto._CACHE_REPOSICAO.clear()  # cache é em memória e persiste entre testes
+    await copiloto.handler(polling_mod.parse_mensagem("/reposicao"), CHAT_VINCULADO, db)
+
+    assert len(enviar_mock) == 1
+    texto = enviar_mock[0]["texto"]
+    assert "CRÍTICO" not in texto and "ATENÇÃO" not in texto
+    assert copiloto.obter_sugestoes_cache(CHAT_VINCULADO) in (None, [])
+
+
+def test_cache_sugestoes_expira_por_ttl():
+    """Cache em memória tem TTL: entrada expirada não é mais devolvida."""
+    import time
+
+    copiloto.guardar_sugestoes_cache("chat-ttl", [{"sku": "X"}])
+    assert copiloto.obter_sugestoes_cache("chat-ttl") is not None
+    # simula entrada antiga (timestamp no passado além do TTL)
+    copiloto._CACHE_REPOSICAO["chat-ttl"] = (
+        time.monotonic() - copiloto.TTL_CACHE_REPOSICAO - 1,
+        [{"sku": "X"}],
+    )
+    assert copiloto.obter_sugestoes_cache("chat-ttl") is None
+
+
+@pytest.mark.asyncio
+async def test_ajuda_menciona_reposicao(db, chat_vinculado, enviar_mock):
+    """RF-06: /reposicao é um comando determinístico → aparece no /ajuda."""
+    await copiloto.handler(polling_mod.parse_mensagem("/ajuda"), CHAT_VINCULADO, db)
+
+    assert "/reposicao" in enviar_mock[0]["texto"]
