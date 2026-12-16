@@ -43,9 +43,9 @@ CLIENTE_REPOSICAO_DOCUMENTO = "00000000000000"
 async def sugerir_reposicao(db: AsyncSession, filial_id: int) -> list[dict]:
     """Lista sugestões de reposição da filial (somente SELECT).
 
-    Retorna dicts {produto, sku, estoque_atual, minimo, consumo_medio,
-    cobertura_dias, sugerido, urgencia} ordenados por urgência (críticos
-    primeiro), depois por SKU.
+    Retorna dicts {produto_id, produto, sku, estoque_atual, minimo,
+    consumo_medio, cobertura_dias, sugerido, urgencia} ordenados por
+    urgência (críticos primeiro), depois por SKU.
     """
     limite = agora_utc() - timedelta(days=JANELA_DIAS)
 
@@ -104,6 +104,7 @@ async def sugerir_reposicao(db: AsyncSession, filial_id: int) -> list[dict]:
         )
         sugestoes.append(
             {
+                "produto_id": produto.id,
                 "produto": produto.nome,
                 "sku": produto.sku,
                 "estoque_atual": estoque_atual,

@@ -1425,3 +1425,261 @@ async def test_ajuda_menciona_reposicao(db, chat_vinculado, enviar_mock):
     await copiloto.handler(polling_mod.parse_mensagem("/ajuda"), CHAT_VINCULADO, db)
 
     assert "/reposicao" in enviar_mock[0]["texto"]
+
+
+# ---------------------------------------------------------------------------
+# T-10 — Confirmação de reposição pelo chat (RF-08, RF-09)
+# ---------------------------------------------------------------------------
+
+from app.models import ItemPedido  # noqa: E402
+
+CHAT_ESTOQUISTA = "5511999990001"
+
+
+@pytest_asyncio.fixture
+async def chat_estoquista(db, usuarios):
+    """Vínculo ativo do estoquista (perfil que pode confirmar reposição, RF-09)."""
+    vinculo = VinculoTelegram(usuario_id=usuarios["estoquista"].id, chat_id=CHAT_ESTOQUISTA)
+    db.add(vinculo)
+    await db.commit()
+    return vinculo
+
+
+async def _preparar_sugestao(db, matriz):
+    """Cria um produto em falta com consumo e popula o cache via /reposicao."""
+    copiloto._CACHE_REPOSICAO.clear()  # cache é em memória e persiste entre testes
+    produto = await _produto_com_estoque(db, matriz, "PAR-1618", "Parafuso sextavado", 0, 10, saidas=120)
+    return produto
+
+
+@pytest.mark.asyncio
+async def test_confirmar_reposicao_cria_pedido_rascunho_origem_copiloto(
+    db, usuarios, enviar_mock, chat_estoquista
+):
+    """RF-08: confirmação cria pedido RASCUNHO no cliente especial, com origem
+    copiloto_telegram, item com preço do banco e estoque INALTERADO."""
+    matriz = await _matriz(db)
+    produto = await _preparar_sugestao(db, matriz)
+    estoque_antes = produto.estoque_atual
+    saldo_antes = (
+        await db.scalar(
+            select(EstoqueFilial).where(
+                EstoqueFilial.produto_id == produto.id,
+                EstoqueFilial.filial_id == matriz.id,
+            )
+        )
+    ).estoque_atual
+
+    await copiloto.handler(polling_mod.parse_mensagem("/reposicao"), CHAT_ESTOQUISTA, db)
+    await copiloto.handler(
+        polling_mod.parse_mensagem("confirmar reposição 1"), CHAT_ESTOQUISTA, db
+    )
+
+    # resposta menciona o número do pedido e a nota da entrada física separada
+    assert len(enviar_mock) == 2
+    resposta = enviar_mock[1]["texto"]
+    assert "#" in resposta and "rascunho" in resposta.lower()
+    assert "entrada física" in resposta.lower()
+
+    pedido = await db.scalar(
+        select(Pedido).where(Pedido.origem == "copiloto_telegram")
+    )
+    assert pedido is not None
+    assert pedido.status.value == "rascunho"
+    assert pedido.vendedor_id == usuarios["estoquista"].id
+    assert pedido.filial_id == usuarios["estoquista"].filial_id
+    assert pedido.total_centavos == produto.preco_centavos * 28
+
+    cliente = await db.get(Cliente, pedido.cliente_id)
+    assert cliente.documento == "00000000000000"  # FORNECEDOR - REPOSIÇÃO
+
+    item = (await db.execute(
+        select(ItemPedido).where(ItemPedido.pedido_id == pedido.id)
+    )).scalar_one()
+    assert item.produto_id == produto.id
+    assert item.quantidade == 28
+    assert item.preco_unitario_centavos == produto.preco_centavos  # preço do banco
+
+    # estoque INALTERADO (rascunho não toca estoque, constitution nº 4)
+    await db.refresh(produto)
+    assert produto.estoque_atual == estoque_antes
+    saldo_depois = (
+        await db.scalar(
+            select(EstoqueFilial).where(
+                EstoqueFilial.produto_id == produto.id,
+                EstoqueFilial.filial_id == matriz.id,
+            )
+        )
+    ).estoque_atual
+    assert saldo_depois == saldo_antes
+
+
+@pytest.mark.asyncio
+async def test_confirmar_reposicao_audita_com_chat_mascarado(db, usuarios, enviar_mock, chat_estoquista):
+    """Constitution nº 5/6: auditoria copiloto.acao com produto, quantidade,
+    pedido_id e chat mascarado (nunca inteiro)."""
+    matriz = await _matriz(db)
+    await _preparar_sugestao(db, matriz)
+
+    await copiloto.handler(polling_mod.parse_mensagem("/reposicao"), CHAT_ESTOQUISTA, db)
+    await copiloto.handler(
+        polling_mod.parse_mensagem("confirmar reposição 1"), CHAT_ESTOQUISTA, db
+    )
+
+    pedido = await db.scalar(select(Pedido).where(Pedido.origem == "copiloto_telegram"))
+    evento = await db.scalar(
+        select(AuditoriaEvento).where(AuditoriaEvento.acao == "copiloto.acao")
+    )
+    assert evento is not None
+    assert evento.recurso_id == pedido.id
+    assert f"pedido_id={pedido.id}" in evento.detalhe
+    assert "produto=PAR-1618" in evento.detalhe
+    assert "quantidade=28" in evento.detalhe
+    assert CHAT_ESTOQUISTA not in evento.detalhe  # chat mascarado
+    assert evento.usuario_id == usuarios["estoquista"].id
+
+
+@pytest.mark.asyncio
+async def test_confirmar_reposicao_remove_do_cache_e_repeticao_recusa(
+    db, enviar_mock, chat_estoquista
+):
+    """RF-08: sugestão confirmada sai do cache; repetir a confirmação recusa
+    com 'reposição já confirmada ou sugestão expirada' e não cria 2º pedido."""
+    matriz = await _matriz(db)
+    await _preparar_sugestao(db, matriz)
+
+    await copiloto.handler(polling_mod.parse_mensagem("/reposicao"), CHAT_ESTOQUISTA, db)
+    assert copiloto.obter_sugestoes_cache(CHAT_ESTOQUISTA) is not None
+
+    await copiloto.handler(
+        polling_mod.parse_mensagem("confirmar reposição 1"), CHAT_ESTOQUISTA, db
+    )
+    assert copiloto.obter_sugestoes_cache(CHAT_ESTOQUISTA) in (None, [])
+
+    qtd_antes = len(enviar_mock)
+    await copiloto.handler(
+        polling_mod.parse_mensagem("confirmar reposição 1"), CHAT_ESTOQUISTA, db
+    )
+    recusa = enviar_mock[qtd_antes]["texto"]
+    assert "já confirmada" in recusa or "expirad" in recusa.lower()
+    assert "/reposicao" in recusa  # RNF-05: orienta repetir o comando
+
+    pedidos = (await db.execute(
+        select(Pedido).where(Pedido.origem == "copiloto_telegram")
+    )).scalars().all()
+    assert len(pedidos) == 1  # nenhuma confirmação dupla
+
+
+@pytest.mark.asyncio
+async def test_confirmar_reposicao_vendedor_recusa_com_explicacao(
+    db, chat_vinculado, enviar_mock
+):
+    """RF-09: vendedor não confirma reposição → recusa explicando que é papel
+    do estoque; nenhum pedido criado; sugestão permanece em cache."""
+    matriz = await _matriz(db)
+    await _preparar_sugestao(db, matriz)
+
+    await copiloto.handler(polling_mod.parse_mensagem("/reposicao"), CHAT_VINCULADO, db)
+    qtd_antes = len(enviar_mock)
+    await copiloto.handler(
+        polling_mod.parse_mensagem("confirmar reposição 1"), CHAT_VINCULADO, db
+    )
+
+    resposta = enviar_mock[qtd_antes]["texto"]
+    assert "estoque" in resposta.lower()  # explica o papel do estoque
+    assert "rascunho" not in resposta.lower() or "#" not in resposta
+
+    pedido = await db.scalar(select(Pedido).where(Pedido.origem == "copiloto_telegram"))
+    assert pedido is None
+    # sugestão NÃO é consumida por quem não pode confirmar
+    assert copiloto.obter_sugestoes_cache(CHAT_VINCULADO) is not None
+
+
+@pytest.mark.asyncio
+async def test_confirmar_reposicao_sem_cache_recusa_pedindo_reposicao(
+    db, enviar_mock, chat_estoquista
+):
+    """RNF-05: cache vazio/expirado → recusa amigável pedindo /reposicao de novo."""
+    copiloto._CACHE_REPOSICAO.clear()
+
+    await copiloto.handler(
+        polling_mod.parse_mensagem("confirmar reposição 3"), CHAT_ESTOQUISTA, db
+    )
+
+    assert len(enviar_mock) == 1
+    resposta = enviar_mock[0]["texto"]
+    assert "expirad" in resposta.lower() or "confirmada" in resposta.lower()
+    assert "/reposicao" in resposta
+    pedido = await db.scalar(select(Pedido).where(Pedido.origem == "copiloto_telegram"))
+    assert pedido is None
+
+
+@pytest.mark.asyncio
+async def test_confirmar_reposicao_indice_invalido_recusa(db, enviar_mock, chat_estoquista):
+    """Índice fora da lista → recusa amigável, nenhum pedido criado."""
+    matriz = await _matriz(db)
+    await _preparar_sugestao(db, matriz)
+
+    await copiloto.handler(polling_mod.parse_mensagem("/reposicao"), CHAT_ESTOQUISTA, db)
+    qtd_antes = len(enviar_mock)
+    await copiloto.handler(
+        polling_mod.parse_mensagem("confirmar reposição 9"), CHAT_ESTOQUISTA, db
+    )
+
+    resposta = enviar_mock[qtd_antes]["texto"]
+    assert "9" in resposta
+    pedido = await db.scalar(select(Pedido).where(Pedido.origem == "copiloto_telegram"))
+    assert pedido is None
+    # lista continua em cache para nova tentativa
+    assert copiloto.obter_sugestoes_cache(CHAT_ESTOQUISTA) is not None
+
+
+@pytest.mark.asyncio
+async def test_confirmar_forma_curta_funciona_com_cache(db, usuarios, enviar_mock, chat_estoquista):
+    """'confirmar <n>' (forma curta) é aceito quando há sugestões em cache."""
+    matriz = await _matriz(db)
+    await _preparar_sugestao(db, matriz)
+
+    await copiloto.handler(polling_mod.parse_mensagem("/reposicao"), CHAT_ESTOQUISTA, db)
+    await copiloto.handler(polling_mod.parse_mensagem("confirmar 1"), CHAT_ESTOQUISTA, db)
+
+    resposta = enviar_mock[1]["texto"]
+    assert "#" in resposta
+    pedido = await db.scalar(select(Pedido).where(Pedido.origem == "copiloto_telegram"))
+    assert pedido is not None
+    assert pedido.vendedor_id == usuarios["estoquista"].id
+
+
+@pytest.mark.asyncio
+async def test_confirmar_forma_curta_sem_cache_vai_para_consulta_livre(
+    db, chat_vinculado, enviar_mock, sem_llm
+):
+    """Sem cache, 'confirmar <n>' NÃO é comando: cai no texto livre (não cria pedido)."""
+    copiloto._CACHE_REPOSICAO.clear()
+
+    await copiloto.handler(polling_mod.parse_mensagem("confirmar 1"), CHAT_VINCULADO, db)
+
+    resposta = enviar_mock[0]["texto"]
+    assert "#" not in resposta  # nenhuma confirmação executada
+    assert "só sei responder perguntas sobre" in resposta  # fallback do texto livre
+    pedido = await db.scalar(select(Pedido).where(Pedido.origem == "copiloto_telegram"))
+    assert pedido is None
+
+
+@pytest.mark.asyncio
+async def test_confirmar_sugestao_sem_quantidade_recusa(db, usuarios, enviar_mock, chat_estoquista):
+    """Sugestão sem quantidade sugerida (sugerido=0) → recusa, nenhum pedido."""
+    matriz = await _matriz(db)
+    copiloto._CACHE_REPOSICAO.clear()
+    await _produto_com_estoque(db, matriz, "SEM-01", "Produto sem consumo", 2, 10, saidas=0)
+
+    await copiloto.handler(polling_mod.parse_mensagem("/reposicao"), CHAT_ESTOQUISTA, db)
+    qtd_antes = len(enviar_mock)
+    await copiloto.handler(
+        polling_mod.parse_mensagem("confirmar reposição 1"), CHAT_ESTOQUISTA, db
+    )
+
+    resposta = enviar_mock[qtd_antes]["texto"]
+    assert "quantidade" in resposta.lower() or "sugest" in resposta.lower()
+    pedido = await db.scalar(select(Pedido).where(Pedido.origem == "copiloto_telegram"))
+    assert pedido is None

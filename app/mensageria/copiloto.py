@@ -15,8 +15,11 @@ Regras:
   linhas, apenas SELECT);
 - /reposicao → sugestões de reposição da filial do usuário vinculado
   (T-09/RF-07, cálculo em app/mensageria/reposicao.py); a lista numerada
-  fica em cache em memória (chat_id → lista, com TTL) para a confirmação
-  da T-10;
+  fica em cache em memória (chat_id → lista, com TTL) para a confirmação;
+- "confirmar reposição <n>" (ou "confirmar <n>" com sugestões em cache)
+  → cria pedido RASCUNHO no cliente especial FORNECEDOR - REPOSIÇÃO
+  (T-10/RF-08), só para admin/estoquista (RF-09); não toca estoque
+  (constitution nº 4), audita copiloto.acao e remove a sugestão do cache;
 - /ajuda → lista de comandos e exemplos;
 - comando desconhecido → sugere /ajuda;
 - texto livre (chat vinculado, T-08/RF-05) → usa a MESMA função de
@@ -33,6 +36,7 @@ Falha de envio degrada com log, sem quebrar o polling (constitution nº 7).
 from __future__ import annotations
 
 import logging
+import re
 import time
 
 from sqlalchemy import func, select
@@ -47,6 +51,7 @@ from app.models import (
     Filial,
     ItemPedido,
     Pedido,
+    Perfil,
     Produto,
     Usuario,
     VinculoTelegram,
@@ -79,6 +84,20 @@ def obter_sugestoes_cache(chat_id: str) -> list[dict] | None:
         _CACHE_REPOSICAO.pop(chat_id, None)
         return None
     return sugestoes
+
+
+def _remover_sugestao_cache(chat_id: str, indice: int) -> None:
+    """Remove a sugestão `indice` (1-based) do cache; lista vazia sai do cache.
+
+    A confirmação consome a sugestão: repetir o comando encontra o cache
+    vazio e recusa com "já confirmada ou expirada" (RF-08).
+    """
+    sugestoes = obter_sugestoes_cache(chat_id)
+    if sugestoes is None or not 1 <= indice <= len(sugestoes):
+        return
+    sugestoes.pop(indice - 1)
+    if not sugestoes:
+        _CACHE_REPOSICAO.pop(chat_id, None)
 
 # Limites da resposta da consulta livre (RF-05): o Telegram aceita ~4096
 # caracteres por mensagem; deixamos folga e truncamos a tabela antes.
@@ -287,6 +306,144 @@ async def _responder_reposicao(db: AsyncSession, chat_id: str, vinculo: VinculoT
     return "\n".join(partes)
 
 
+# --- confirmação de reposição (RF-08, RF-09, T-10) -------------------------------
+
+ORIGEM_COPILOTO = "copiloto_telegram"
+
+# "confirmar reposição <n>" (forma longa, sempre interpretada como confirmação)
+# ou "confirmar <n>" (forma curta, só vale com sugestões em cache).
+_RE_CONFIRMAR = re.compile(
+    r"^\s*confirmar\s+(?P<longa>reposi[cç][aã]o\s+)?(?P<numero>\d+)\s*$",
+    re.IGNORECASE,
+)
+
+MSG_SEM_SUGESTOES = (
+    "🤷 Reposição já confirmada ou sugestão expirada (a lista vale 15 minutos).\n\n"
+    "Envie <code>/reposicao</code> para gerar as sugestões novamente."
+)
+
+MSG_PERFIL_SEM_PERMISSAO = (
+    "🚫 A confirmação de reposição é papel do estoque (admin ou estoquista).\n"
+    "Seu perfil de vendedor não cria pedidos de reposição — a sugestão segue "
+    "na lista para quem puder confirmar."
+)
+
+MSG_SEM_FILIAL = (
+    "🏬 Seu usuário não está vinculado a uma filial no sistema.\n"
+    "Peça a um administrador para definir a sua filial e tente novamente."
+)
+
+
+def _expressao_confirmacao(texto: str) -> tuple[int, bool] | None:
+    """Reconhece "confirmar reposição <n>" (longa) ou "confirmar <n>" (curta).
+
+    Retorna (numero, forma_longa) ou None se o texto não é uma confirmação.
+    """
+    casamento = _RE_CONFIRMAR.match(texto or "")
+    if casamento is None:
+        return None
+    return int(casamento.group("numero")), casamento.group("longa") is not None
+
+
+async def _confirmar_reposicao(
+    db: AsyncSession, chat_id: str, vinculo: VinculoTelegram, numero: int, forma_longa: bool
+) -> str | None:
+    """Confirma a sugestão `numero` do cache criando um pedido RASCUNHO (RF-08).
+
+    Retorna a resposta do Telegram, ou None quando a expressão não deve ser
+    tratada como confirmação (forma curta sem cache → texto livre).
+    """
+    sugestoes = obter_sugestoes_cache(chat_id)
+
+    # forma curta sem cache: não é confirmação, deixa cair no texto livre
+    if not forma_longa and not sugestoes:
+        return None
+
+    # (1) precisa haver sugestões pendentes no cache (TTL 900s) — cache vazio
+    # cobre tanto "já confirmada" quanto "expirada" (RNF-05)
+    if not sugestoes:
+        return MSG_SEM_SUGESTOES
+
+    if not 1 <= numero <= len(sugestoes):
+        return (
+            f"🤷 Não encontrei a sugestão <b>{numero}</b> — a lista atual tem "
+            f"{len(sugestoes)} item(ns).\nEnvie <code>/reposicao</code> para conferir."
+        )
+
+    # (2) perfil do vínculo: só admin/estoquista confirmam (RF-09)
+    usuario = await db.get(Usuario, vinculo.usuario_id)
+    if usuario is None or usuario.perfil not in (Perfil.admin, Perfil.estoquista):
+        return MSG_PERFIL_SEM_PERMISSAO
+
+    sugestao = sugestoes[numero - 1]
+    if sugestao.get("sugerido", 0) <= 0:
+        return (
+            f"🤷 A sugestão <b>{numero}</b> ({telegram.escapar_html(sugestao['sku'])}) "
+            "não tem quantidade sugerida — estoque baixo sem consumo recente.\n"
+            "Envie <code>/reposicao</code> para conferir a lista."
+        )
+
+    if usuario.filial_id is None:
+        return MSG_SEM_FILIAL
+
+    produto = await db.get(Produto, sugestao["produto_id"])
+    if produto is None or not produto.ativo:
+        return (
+            "🤷 O produto desta sugestão não está mais disponível.\n"
+            "Envie <code>/reposicao</code> para atualizar a lista e tentar novamente."
+        )
+
+    # (3) pedido RASCUNHO no cliente especial, mesmo padrão do router de
+    # pedidos (preço SEMPRE do banco); filial do usuário; origem identificada.
+    # Rascunho NÃO toca estoque (constitution nº 4) — a entrada física do
+    # material é um movimento separado, na conferência da mercadoria.
+    cliente = await reposicao.garantir_cliente_reposicao(db)
+    pedido = Pedido(
+        cliente_id=cliente.id,
+        vendedor_id=usuario.id,
+        filial_id=usuario.filial_id,
+        origem=ORIGEM_COPILOTO,
+    )
+    db.add(
+        ItemPedido(
+            pedido=pedido,
+            produto=produto,
+            quantidade=sugestao["sugerido"],
+            preco_unitario_centavos=produto.preco_centavos,
+        )
+    )
+    pedido.total_centavos = produto.preco_centavos * sugestao["sugerido"]
+    db.add(pedido)
+    await db.commit()
+
+    # (4) auditoria da ação de chat, com chat mascarado (constitutions nº 5 e 6)
+    await auditoria.registrar(
+        db,
+        acao="copiloto.acao",
+        recurso="pedidos",
+        recurso_id=pedido.id,
+        usuario_id=usuario.id,
+        detalhe=(
+            f"chat={telegram.mascarar_chat(chat_id)} acao=confirmar_reposicao "
+            f"produto={produto.sku} quantidade={sugestao['sugerido']} "
+            f"pedido_id={pedido.id}"
+        ),
+    )
+
+    # (5) a sugestão confirmada sai do cache: repetir recusa com
+    # "já confirmada ou expirada"
+    _remover_sugestao_cache(chat_id, numero)
+
+    # (6) resposta com o número do pedido e a nota da entrada física separada
+    return (
+        f"✅ <b>Reposição confirmada</b> — pedido rascunho <b>#{pedido.id}</b> criado "
+        f"para {sugestao['sugerido']}x {telegram.escapar_html(produto.nome)} "
+        f"(<code>{telegram.escapar_html(produto.sku)}</code>).\n\n"
+        "ℹ️ A entrada física do material é separada: o estoque é atualizado na "
+        "conferência da mercadoria, não por este pedido."
+    )
+
+
 # --- consulta livre (RF-05, T-08) ----------------------------------------------
 
 
@@ -411,7 +568,18 @@ async def handler(mensagem: dict, chat_id: str, db: AsyncSession) -> None:
     )
 
     if tipo != "comando":
-        resposta = await _responder_texto_livre(db, vinculo, mensagem.get("texto", ""))
+        # T-10: "confirmar reposição <n>" / "confirmar <n>" (com cache) são
+        # expressões de confirmação — nada cai no texto livre/LLM. A forma
+        # curta sem cache devolve None (não é confirmação) e vira texto livre.
+        confirmacao = _expressao_confirmacao(mensagem.get("texto", ""))
+        resposta = None
+        if confirmacao is not None:
+            numero, forma_longa = confirmacao
+            resposta = await _confirmar_reposicao(
+                db, chat_id, vinculo, numero, forma_longa
+            )
+        if resposta is None:
+            resposta = await _responder_texto_livre(db, vinculo, mensagem.get("texto", ""))
     elif comando == "estoque":
         resposta = await _responder_estoque(db, argumentos)
     elif comando == "pedidos":
