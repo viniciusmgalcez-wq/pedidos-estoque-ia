@@ -13,7 +13,9 @@ Sistema web de pedidos e controle de estoque com assistente de dados por IA — 
 - **Assistente de IA** — pergunte em português; a LLM gera um `SELECT` que passa por um validador de segurança antes de executar num papel **somente leitura** do banco. Templates prontos cobrem perguntas comuns quando a LLM está indisponível.
 - **Acessos** — administração de usuários, perfis e redefinição de senha (admin).
 - **Auditoria** — registro de eventos sensíveis (login, SQL bloqueado, movimentações, alterações).
-- **Mensageria** — alertas de estoque via Telegram.
+- **Mensageria** — alertas de estoque via Telegram e **Copiloto no Telegram**: vínculo por usuário/filial, comandos (`/estoque`, `/pedidos`, `/reposicao`, `/ajuda`), consultas em linguagem natural pelo chat e confirmação de reposição com auditoria.
+- **Importações em lote** — entradas de estoque e pedidos em massa via CSV (pré-visualização validada, relatório por linha, origem `importacao` na auditoria), na tela Importações.
+- **Resumo diário** — mensagem por perfil/filial no horário configurado, gerada por regras (sem LLM).
 - **Multi-filial** — filiais com unidade matriz garantida no startup.
 - **Tema claro/escuro** com alternância persistida.
 
@@ -104,7 +106,19 @@ O assistente traduz perguntas em português para SQL que é executado com papel 
 2. `app/assistente/validador.py` bloqueia qualquer coisa que não seja um único `SELECT` com `LIMIT`, restrito às tabelas do domínio e sem palavras-chave de escrita/DDL.
 3. Execução no papel `leitor` — mesmo que o validador falhe, o banco nega escrita.
 
-Sem `OPENROUTER_API_KEY` (ou com a cota diária do plano gratuito esgotada), perguntas comuns — mais vendidos, estoque baixo, faturamento, clientes — continuam respondidas por templates locais.
+Sem `OPENROUTER_API_KEY` (ou com a cota diária do plano gratuito esgotada), perguntas comuns — mais vendidos, estoque baixo, faturamento, clientes — continuam respondidas por templates locais. O mesmo pipeline atende o **Copiloto no Telegram** (`app/mensageria/copiloto.py`), que também aceita comandos determinísticos sem depender de LLM.
+
+## Copiloto no Telegram
+
+1. Vincule seu chat em **Minha conta** (ou um admin vincula em **Configurações**) — um teste de envio é disparado na hora.
+2. Alertas de estoque/pedido chegam por perfil e filial; chat não vinculado não executa nada.
+3. `/reposicao` lista sugestões de compra (consumo dos últimos 60 dias, alvo de 14 dias de cobertura, urgência por cobertura < 7 dias).
+4. `confirmar reposição <n>` cria um pedido de reposição (rascunho, origem `copiloto_telegram`, cliente especial `FORNECEDOR - REPOSIÇÃO`) — sem tocar no estoque; a entrada física é registrada depois.
+5. Resumo diário no horário configurado; ações e comandos funcionam mesmo sem LLM.
+
+## Importações em lote
+
+Na tela **Importações** (ou via `POST /lote/...`): upload de CSV com pré-visualização validada antes de gravar, relatório por linha (número + motivo), máximo de 1000 linhas, separador `,` ou `;`, UTF-8 ou Latin-1. Entradas de estoque: `sku,quantidade[,observacao]` (admin/estoquista). Pedidos: `cliente_documento,sku,quantidade` — confirmados direto quando há estoque em todas as linhas, rascunho com motivo quando falta (admin/vendedor). Tudo auditado com contadores e origem `importacao`.
 
 ## Variáveis de ambiente
 
