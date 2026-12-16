@@ -218,6 +218,7 @@ async def confirmar(
             origem=f"confirmação do pedido #{pedido.id}",
             unidade=filial.nome,
             usuario_id=usuario.id,
+            filial_id=filial_id,
         )
     await talvez_alertar_pedido(
         db,

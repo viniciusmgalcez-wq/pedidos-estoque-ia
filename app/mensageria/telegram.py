@@ -5,10 +5,11 @@ from __future__ import annotations
 import logging
 
 import httpx
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.models import ConfiguracaoEmpresa
+from app.models import ConfiguracaoEmpresa, Perfil, Usuario, VinculoTelegram
 from app.schemas.configuracao import VinculoTelegramSaida
 
 log = logging.getLogger("mensageria.telegram")
@@ -61,6 +62,59 @@ async def enviar_teste_vinculo(db: AsyncSession, chat_id: str) -> tuple[bool, st
 def telegram_configurado() -> bool:
     cfg = get_settings()
     return bool(cfg.telegram_bot_token.strip() and cfg.telegram_chat_id.strip())
+
+
+async def chat_de_usuario(db: AsyncSession, usuario_id: int) -> str | None:
+    """Chat do vínculo ATIVO do usuário (None se não houver vínculo ativo)."""
+    vinculo = await db.scalar(
+        select(VinculoTelegram).where(
+            VinculoTelegram.usuario_id == usuario_id,
+            VinculoTelegram.ativo.is_(True),
+        )
+    )
+    return vinculo.chat_id if vinculo is not None else None
+
+
+async def enviar_para_usuario(db: AsyncSession, usuario_id: int, texto: str) -> tuple[bool, str]:
+    """Envia texto ao chat do vínculo ativo do usuário (T-05).
+
+    Degradável (constitution nº 7): nunca levanta; retorna (ok, motivo).
+    O motivo nunca expõe o chat_id por inteiro (constitution nº 6).
+    """
+    chat = await chat_de_usuario(db, usuario_id)
+    if not chat:
+        return False, "usuário sem vínculo ativo de Telegram"
+    try:
+        await enviar_mensagem(texto, chat_id=chat)
+    except TelegramErro as exc:
+        return False, f"chat {mascarar_chat(chat)}: {exc}"
+    return True, f"enviado para chat {mascarar_chat(chat)}"
+
+
+async def destinatarios_por_perfil(
+    db: AsyncSession,
+    filial_id: int | None,
+    perfis: tuple[Perfil, ...] | list[Perfil],
+) -> list[int]:
+    """IDs de destinatários por perfil + filial (T-05).
+
+    Usuários ATIVOS com vínculo ATIVO, dos perfis dados, na filial indicada
+    (JOIN usuarios + vinculos_telegram). Se filial_id for None, não há filtro
+    de filial — os chamadores de alerta sempre passam a filial explícita.
+    """
+    stmt = (
+        select(Usuario.id)
+        .join(VinculoTelegram, VinculoTelegram.usuario_id == Usuario.id)
+        .where(
+            Usuario.ativo.is_(True),
+            VinculoTelegram.ativo.is_(True),
+            Usuario.perfil.in_(list(perfis)),
+        )
+        .order_by(Usuario.id)
+    )
+    if filial_id is not None:
+        stmt = stmt.where(Usuario.filial_id == filial_id)
+    return list((await db.execute(stmt)).scalars())
 
 
 async def enviar_mensagem(texto: str, *, chat_id: str | None = None) -> dict:

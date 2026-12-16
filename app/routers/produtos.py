@@ -216,6 +216,7 @@ async def movimentar(
         origem=f"movimentação {dados.tipo} · {filial.nome}",
         unidade=filial.nome,
         usuario_id=usuario.id,
+        filial_id=filial.id,
     )
     return _to_saida(produto, estoque)
 
