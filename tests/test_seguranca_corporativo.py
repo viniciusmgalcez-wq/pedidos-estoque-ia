@@ -74,7 +74,7 @@ async def test_assistente_bloqueia_tabela_usuarios(cliente_http, headers, monkey
     async def llm_usuarios(pergunta):
         return "SELECT email, senha_hash FROM usuarios LIMIT 10"
 
-    monkeypatch.setattr("app.routers.assistente.gerar_sql_via_llm", llm_usuarios)
+    monkeypatch.setattr("app.assistente.orquestrador.gerar_sql_via_llm", llm_usuarios)
     resp = await cliente_http.post(
         "/assistente/perguntar",
         headers=headers("admin"),

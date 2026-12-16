@@ -15,8 +15,11 @@ Regras:
   linhas, apenas SELECT);
 - /ajuda → lista de comandos e exemplos;
 - comando desconhecido → sugere /ajuda;
-- texto livre → resposta determinística sugerindo /ajuda (sem LLM nesta
-  task — RNF-01; linguagem natural entra na T-08).
+- texto livre (chat vinculado, T-08/RF-05) → usa a MESMA função de
+  orquestração do endpoint HTTP (app/assistente/orquestrador.perguntar:
+  LLM → fallback → validar_sql → executar_sql) e responde com uma tabela
+  HTML monoespaçada (limitada a 15 linhas e 3900 chars). Sem LLM e fora
+  dos templates → mensagem amigável com a lista do fallback (RNF-01).
 
 Toda resposta é formatada em HTML do Telegram (parse_mode já configurado
 em app/mensageria/telegram.py) e enviada via `enviar_mensagem(chat_id=...)`.
@@ -31,6 +34,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import auditoria
+from app.assistente.orquestrador import PerguntaErro, perguntar
 from app.mensageria import telegram
 from app.models import (
     Cliente,
@@ -39,12 +43,20 @@ from app.models import (
     ItemPedido,
     Pedido,
     Produto,
+    Usuario,
     VinculoTelegram,
 )
 
 log = logging.getLogger("mensageria.copiloto")
 
 LIMITE_ITENS_PEDIDO = 200
+
+# Limites da resposta da consulta livre (RF-05): o Telegram aceita ~4096
+# caracteres por mensagem; deixamos folga e truncamos a tabela antes.
+LIMITE_LINHAS_TABELA = 15
+LIMITE_CHARS_TABELA = 3200
+LIMITE_CHARS_RESPOSTA = 3900
+LARGURA_MAX_CELULA = 30
 
 MSG_CHAT_DESCONHECIDO = (
     "🤖 Olá! Este chat ainda não está vinculado a uma conta do "
@@ -190,12 +202,89 @@ def _responder_desconhecido(comando: str) -> str:
     )
 
 
-def _responder_texto_livre() -> str:
+# --- consulta livre (RF-05, T-08) ----------------------------------------------
+
+
+def _resumir(valor, largura: int = LARGURA_MAX_CELULA) -> str:
+    """Texto da célula, resumido se estourar a largura."""
+    texto = "" if valor is None else str(valor)
+    return texto if len(texto) <= largura else texto[: largura - 1] + "…"
+
+
+def _formatar_tabela(colunas: list[str], linhas: list[list]) -> str:
+    """Tabela monoespaçada em HTML do Telegram, limitada em linhas e tamanho."""
+    colunas_visiveis = [telegram.escapar_html(_resumir(c, 20)) for c in colunas]
+    celulas = [
+        [telegram.escapar_html(_resumir(v)) for v in linha]
+        for linha in linhas[:LIMITE_LINHAS_TABELA]
+    ]
+    larguras = [
+        max([len(colunas_visiveis[i])] + [len(l[i]) for l in celulas])
+        for i in range(len(colunas_visiveis))
+    ]
+
+    def linha_formatada(valores: list[str]) -> str:
+        return " | ".join(v.ljust(larguras[i]) for i, v in enumerate(valores))
+
+    partes = [linha_formatada(colunas_visiveis)]
+    if celulas:
+        partes.append("-+-".join("-" * l for l in larguras))
+        partes.extend(linha_formatada(l) for l in celulas)
+    else:
+        partes.append("(sem resultados)")
+    tabela = "\n".join(partes)
+    if len(tabela) > LIMITE_CHARS_TABELA:
+        tabela = tabela[: LIMITE_CHARS_TABELA - 1] + "…"
+    return tabela
+
+
+def _responder_consulta(pergunta: str, colunas: list[str], linhas: list[list]) -> str:
+    """Resposta HTML da consulta livre: cabeçalho + tabela + nota de truncagem."""
+    partes = [
+        f"🔎 <b>Resposta para:</b> {telegram.escapar_html(pergunta[:100])}",
+        f"<pre>{_formatar_tabela(colunas, linhas)}</pre>",
+    ]
+    if len(linhas) > LIMITE_LINHAS_TABELA:
+        partes.append(
+            f"ℹ️ Mostrando {LIMITE_LINHAS_TABELA} de {len(linhas)} linha(s)."
+        )
+    resposta = "\n\n".join(partes)
+    if len(resposta) > LIMITE_CHARS_RESPOSTA:
+        resposta = resposta[: LIMITE_CHARS_RESPOSTA - len("</pre>")] + "</pre>"
+    return resposta
+
+
+def _responder_erro_consulta(erro: PerguntaErro) -> str:
+    """Converte os erros tipados do orquestrador em mensagem amigável."""
+    if erro.dica:
+        # LLM indisponível e sem template (503/502): reaproveita a mensagem
+        # existente do fallback com a lista do que responde sem LLM (RNF-01).
+        return (
+            "🤖 Não consegui responder essa pergunta agora.\n\n"
+            f"{telegram.escapar_html(erro.dica)}\n\n"
+            "Envie <code>/ajuda</code> para ver os comandos diretos que "
+            "sempre funcionam."
+        )
+    if erro.status_code == 422:
+        return (
+            "🤖 A consulta gerada para essa pergunta foi bloqueada por "
+            "segurança.\nTente reformular de outra forma, ou envie "
+            "<code>/ajuda</code>."
+        )
     return (
-        "🤖 Por enquanto respondo apenas comandos diretos (sem consulta em "
-        "linguagem natural).\n"
-        "Envie <code>/ajuda</code> para ver os comandos disponíveis."
+        "🤖 Deu erro ao executar a consulta.\nTente novamente em instantes, "
+        "ou envie <code>/ajuda</code>."
     )
+
+
+async def _responder_texto_livre(db: AsyncSession, vinculo: VinculoTelegram, texto: str) -> str:
+    """Mensagem livre de chat vinculado: mesmo pipeline do endpoint HTTP (T-08)."""
+    usuario = await db.get(Usuario, vinculo.usuario_id)
+    try:
+        _, colunas, linhas = await perguntar(db, texto, usuario=usuario)
+    except PerguntaErro as erro:
+        return _responder_erro_consulta(erro)
+    return _responder_consulta(texto, colunas, linhas)
 
 
 # --- handler -------------------------------------------------------------------
@@ -237,7 +326,7 @@ async def handler(mensagem: dict, chat_id: str, db: AsyncSession) -> None:
     )
 
     if tipo != "comando":
-        resposta = _responder_texto_livre()
+        resposta = await _responder_texto_livre(db, vinculo, mensagem.get("texto", ""))
     elif comando == "estoque":
         resposta = await _responder_estoque(db, argumentos)
     elif comando == "pedidos":

@@ -638,14 +638,9 @@ async def test_pedidos_inexistente_responde_amigavel(db, chat_vinculado, enviar_
     assert "999999" in enviar_mock[0]["texto"]
 
 
-@pytest.mark.asyncio
-async def test_mensagem_livre_sugere_ajuda(db, chat_vinculado, enviar_mock):
-    """Texto livre ainda não tem LLM nesta task (RNF-01) → resposta determinística."""
-    await copiloto.handler(polling_mod.parse_mensagem("estoque do MOT-0450?"), CHAT_VINCULADO, db)
-
-    assert len(enviar_mock) == 1
-    assert "/ajuda" in enviar_mock[0]["texto"]
-    assert "MOT-0450" not in enviar_mock[0]["texto"]
+# T-08: mensagem livre de chat vinculado agora usa o pipeline do assistente
+# (RF-05) — testes na seção "T-08" no fim deste arquivo. A resposta fora de
+# template continua amigável, com a lista do fallback (RNF-01).
 
 
 @pytest.mark.asyncio
@@ -1009,3 +1004,168 @@ async def test_endpoint_resumo_teste_sem_vinculo_degrada(cliente_http, headers, 
     corpo = resp.json()
     assert corpo["enviado"] is False
     assert "vínculo" in corpo["detalhe"].lower()
+
+
+# ---------------------------------------------------------------------------
+# T-08 — Consulta livre pelo chat via pipeline do assistente (RF-05)
+# ---------------------------------------------------------------------------
+
+from sqlalchemy import text as sql_text  # noqa: E402
+
+from app.assistente import execucao as execucao_assistente  # noqa: E402
+from app.assistente import orquestrador  # noqa: E402
+from app.routers import assistente as router_assistente  # noqa: E402
+
+
+@pytest.fixture
+def sem_llm(monkeypatch):
+    """Simula ambiente sem OPENROUTER_API_KEY (RNF-01): LLM indisponível."""
+    async def sem_chave(pergunta):
+        raise RuntimeError("OPENROUTER_API_KEY não configurada")
+
+    monkeypatch.setattr(orquestrador, "gerar_sql_via_llm", sem_chave)
+
+
+@pytest.fixture
+def executar_no_banco_teste(monkeypatch, db):
+    """Redireciona execucao.executar_sql para o banco de teste (app_test).
+
+    Em produção o pipeline usa a conexão read-only `assistente_db_url`; nos
+    testes apontamos a execução para o app_test para validar dado REAL criado
+    pelas fixtures (RF-05).
+    """
+    async def executar(sql):
+        resultado = await db.execute(sql_text(sql))
+        colunas = list(resultado.keys())
+        linhas = [[v for v in r] for r in resultado.fetchall()]
+        return colunas, linhas
+
+    monkeypatch.setattr(execucao_assistente, "executar_sql", executar)
+
+
+def test_chat_e_endpoint_usam_a_mesma_funcao_de_orquestracao():
+    """Aceite T-08: chat e endpoint HTTP compartilham a MESMA função (import comum)."""
+    assert copiloto.perguntar is orquestrador.perguntar
+    assert router_assistente.orquestrador is orquestrador
+
+
+@pytest.mark.asyncio
+async def test_mensagem_livre_responde_dado_real_do_banco(
+    db, chat_vinculado, enviar_mock, produto, segunda_filial, sem_llm, executar_no_banco_teste
+):
+    """RF-05: "estoque do MOT-0450?" de chat vinculado responde dado real do banco."""
+    db.add(
+        EstoqueFilial(
+            produto_id=produto.id, filial_id=segunda_filial.id, estoque_atual=0, estoque_minimo=3
+        )
+    )
+    await db.commit()
+
+    await copiloto.handler(polling_mod.parse_mensagem("estoque do MOT-0450?"), CHAT_VINCULADO, db)
+
+    assert len(enviar_mock) == 1
+    texto = enviar_mock[0]["texto"]
+    # dado REAL do banco (produto "Teclado" com estoque 0 ≤ mínimo 3 na filial F2;
+    # o SQL do fallback retorna f.codigo AS filial)
+    assert "Teclado" in texto
+    assert "SKU-A" in texto
+    assert "F2" in texto
+    assert "0" in texto and "3" in texto
+    # tabela em HTML do Telegram (<pre>, sem <table> que o Telegram não suporta)
+    assert "<pre>" in texto and "</pre>" in texto
+    assert "<table" not in texto
+    # auditoria do pipeline do assistente com o usuário do vínculo (constitution nº 5)
+    evento = await db.scalar(
+        select(AuditoriaEvento).where(AuditoriaEvento.acao == "assistente.perguntar")
+    )
+    assert evento is not None
+    assert evento.usuario_id == (await db.scalar(select(VinculoTelegram.usuario_id)))
+
+
+@pytest.mark.asyncio
+async def test_mensagem_livre_passa_pela_funcao_compartilhada(
+    db, chat_vinculado, enviar_mock, produto, segunda_filial, sem_llm, executar_no_banco_teste,
+    monkeypatch,
+):
+    """A resposta livre passa pela MESMA função que o endpoint HTTP chama."""
+    chamadas = []
+    real = copiloto.perguntar
+
+    async def espiao(db_, pergunta_, **kwargs):
+        chamadas.append(pergunta_)
+        return await real(db_, pergunta_, **kwargs)
+
+    monkeypatch.setattr(copiloto, "perguntar", espiao)
+
+    db.add(
+        EstoqueFilial(
+            produto_id=produto.id, filial_id=segunda_filial.id, estoque_atual=0, estoque_minimo=3
+        )
+    )
+    await db.commit()
+
+    await copiloto.handler(polling_mod.parse_mensagem("estoque do MOT-0450?"), CHAT_VINCULADO, db)
+
+    assert chamadas == ["estoque do MOT-0450?"]
+    assert "Teclado" in enviar_mock[0]["texto"]
+
+
+@pytest.mark.asyncio
+async def test_mensagem_livre_fora_de_template_responde_amigavel(
+    db, chat_vinculado, enviar_mock, sem_llm
+):
+    """RNF-01: sem LLM e fora dos templates → mensagem amigável com a lista do fallback."""
+    await copiloto.handler(
+        polling_mod.parse_mensagem("previsão do tempo para amanhã?"), CHAT_VINCULADO, db
+    )
+
+    assert len(enviar_mock) == 1
+    texto = enviar_mock[0]["texto"]
+    assert "só sei responder perguntas sobre" in texto  # mensagem do fallback reaproveitada
+    assert "/ajuda" in texto
+    assert "<pre>" not in texto  # nenhum dado de consulta foi executado
+
+
+@pytest.mark.asyncio
+async def test_mensagem_livre_llm_falho_sem_template_responde_amigavel(
+    db, chat_vinculado, enviar_mock, monkeypatch
+):
+    """Falha genérica do LLM + sem template (HTTP 502) → mensagem amigável, sem stacktrace."""
+    async def llm_quebrado(pergunta):
+        raise ValueError("boom interno")
+
+    monkeypatch.setattr(orquestrador, "gerar_sql_via_llm", llm_quebrado)
+
+    await copiloto.handler(
+        polling_mod.parse_mensagem("previsão do tempo para amanhã?"), CHAT_VINCULADO, db
+    )
+
+    assert len(enviar_mock) == 1
+    texto = enviar_mock[0]["texto"]
+    assert "/ajuda" in texto
+    assert "boom" not in texto  # detalhe interno não vaza para o chat
+
+
+def test_formatar_tabela_limita_linhas_e_tamanho():
+    """Limites do RF-05: ~15 linhas e resposta curta o bastante para o Telegram."""
+    colunas = ["id", "nome"]
+    linhas = [[i, f"produto {i} " + "x" * 60] for i in range(40)]
+
+    tabela = copiloto._formatar_tabela(colunas, linhas)
+
+    # cabeçalho + separador + no máximo LIMITE_LINHAS_TABELA linhas
+    assert tabela.count("\n") == copiloto.LIMITE_LINHAS_TABELA + 1
+    assert len(tabela) <= copiloto.LIMITE_CHARS_TABELA
+
+
+def test_formatar_tabela_escapa_html_e_celula_longa():
+    tabela = copiloto._formatar_tabela(["nome"], [["<b>aco & cia " + "y" * 50]])
+    assert "&lt;b&gt;" in tabela and "&amp;" in tabela
+    assert "<b>aco" not in tabela
+    # célula é resumida, nunca estoura a largura
+    assert max(len(l) for l in tabela.split("\n")) < 120
+
+
+def test_formatar_tabela_sem_resultados():
+    tabela = copiloto._formatar_tabela(["nome"], [])
+    assert "sem resultados" in tabela.lower()
