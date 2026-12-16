@@ -294,3 +294,151 @@ async def test_migracao_chat_legado_nada_a_migrar(db, usuarios, monkeypatch):
     # config é limpa mesmo assim (campo não usado quando já há vínculo)? — não: sem vínculo do admin, mantém
     # (o admin ainda não tem vínculo; comportamento: migra apenas se NENHUM vínculo existir)
     assert cfg.telegram_chat_id == "777666555"
+
+
+# ---------------------------------------------------------------------------
+# T-06: polling do Telegram com idempotência
+# ---------------------------------------------------------------------------
+
+import asyncio
+
+from app.config import Settings, get_settings
+from app.mensageria import polling
+
+
+# --- parser de comandos -----------------------------------------------------
+
+
+def test_parser_comando_com_argumentos():
+    r = polling.parse_mensagem("/estoque SKU-A 5")
+    assert r["tipo"] == "comando"
+    assert r["comando"] == "estoque"
+    assert r["argumentos"] == "SKU-A 5"
+    assert r["texto"] == "/estoque SKU-A 5"
+
+
+def test_parser_comando_sem_argumentos():
+    r = polling.parse_mensagem("/ajuda")
+    assert r["tipo"] == "comando"
+    assert r["comando"] == "ajuda"
+    assert r["argumentos"] == ""
+
+
+def test_parser_comando_case_insensitive_e_sufixo_bot():
+    r1 = polling.parse_mensagem("/ESTOQUE abc")
+    assert r1["comando"] == "estoque"
+    r2 = polling.parse_mensagem("/Ajuda@MeuBot")
+    assert r2["comando"] == "ajuda"
+
+
+def test_parser_texto_livre():
+    r = polling.parse_mensagem("  oi, qual o estoque do teclado?  ")
+    assert r["tipo"] == "livre"
+    assert r["comando"] == ""
+    assert r["texto"] == "oi, qual o estoque do teclado?"
+
+
+# --- backoff ----------------------------------------------------------------
+
+
+def test_backoff_exponencial_limitado_a_60s():
+    atrasos = [polling.atraso_backoff(i) for i in range(10)]
+    assert atrasos[:4] == [1.0, 2.0, 4.0, 8.0]
+    assert max(atrasos) == 60.0
+
+
+# --- kill switch ------------------------------------------------------------
+
+
+def test_env_telegram_polling_disabled(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_POLLING_DISABLED", "1")
+    assert Settings().telegram_polling_disabled is True
+    monkeypatch.setenv("TELEGRAM_POLLING_DISABLED", "0")
+    assert Settings().telegram_polling_disabled is False
+
+
+async def test_kill_switch_task_nao_roda(monkeypatch):
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "telegram_polling_disabled", True)
+    monkeypatch.setattr(cfg, "telegram_bot_token", "token-fake")
+
+    # iniciar_polling não cria task
+    assert polling.iniciar_polling() is None
+    assert polling._task is None
+
+    # executar retorna imediatamente, sem buscar nada
+    chamadas = []
+
+    async def buscar(client, offset, timeout):
+        chamadas.append(offset)
+        return []
+
+    poller = polling.TelegramPoller(buscar=buscar)
+    await asyncio.wait_for(poller.executar(), timeout=2)
+    assert chamadas == []
+
+
+# --- idempotência ------------------------------------------------------------
+
+
+async def test_mesmo_update_id_processado_uma_vez(monkeypatch):
+    chamadas = []
+
+    async def handler(mensagem, chat_id, db):
+        chamadas.append((mensagem["texto"], chat_id))
+
+    update = {"update_id": 100, "message": {"message_id": 1, "text": "/oi", "chat": {"id": 42}}}
+    poller = polling.TelegramPoller(handler=handler)
+
+    await poller.processar_updates([update])
+    await poller.processar_updates([update])  # mesmo update_id de novo
+
+    assert chamadas == [("/oi", "42")]
+
+
+# --- loop completo via lifespan (task ativa, offset, shutdown limpo) ---------
+
+
+async def test_api_sobe_com_task_ativa_e_shutdown_limpo(monkeypatch):
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "telegram_polling_disabled", False)
+    monkeypatch.setattr(cfg, "telegram_bot_token", "token-fake")
+    monkeypatch.setattr(cfg, "telegram_chat_id", "")  # migração legado vira no-op
+
+    import app.main as main_mod
+
+    async def _noop():
+        return None
+
+    monkeypatch.setattr(main_mod, "_garantir_admin", _noop)
+    monkeypatch.setattr(main_mod, "_migrar_chat_legado", _noop)
+
+    recebidos = []
+
+    async def handler(mensagem, chat_id, db):
+        recebidos.append((mensagem["texto"], chat_id))
+
+    monkeypatch.setattr(polling, "_handler", handler)
+
+    offsets = []
+    updates = [
+        {"update_id": 100, "message": {"message_id": 1, "text": "/estoque", "chat": {"id": 42}}},
+        {"update_id": 101, "message": {"message_id": 2, "text": "livre qualquer", "chat": {"id": 42}}},
+    ]
+
+    async def buscar_fake(client, offset, timeout):
+        offsets.append(offset)
+        return updates  # sempre os mesmos update_ids: só pode processar 1x cada
+
+    monkeypatch.setattr(polling, "buscar_updates", buscar_fake)
+
+    async with main_mod.app.router.lifespan_context(main_mod.app):
+        assert polling._task is not None and not polling._task.done()
+        await asyncio.sleep(0.2)
+
+    # shutdown limpo: task cancelada e concluída
+    assert polling._task is None
+    assert recebidos == [("/estoque", "42"), ("livre qualquer", "42")]
+    # offset avança para último update_id + 1
+    assert offsets[0] == 0
+    assert 102 in offsets

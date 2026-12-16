@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.database import SessionLocal
 from app.models import Perfil, Usuario, VinculoTelegram
 from app.filiais_svc import garantir_matriz
-from app.mensageria import telegram
+from app.mensageria import polling, telegram
 from app.routers import assistente, auditoria, auth, clientes, configuracoes, dashboard, filiais, lote, mensageria, pedidos, produtos
 from app.security import SecurityHeadersMiddleware, rate_limit_asgi
 
@@ -81,7 +81,12 @@ async def _migrar_chat_legado(db: AsyncSession | None = None) -> None:
 async def lifespan(app: FastAPI):
     await _garantir_admin()
     await _migrar_chat_legado()
-    yield
+    # T-06: task de long polling do Telegram (kill switch: TELEGRAM_POLLING_DISABLED=1)
+    task_polling = polling.iniciar_polling()
+    try:
+        yield
+    finally:
+        await polling.parar_polling(task_polling)
 
 
 app = FastAPI(title="Pedidos & Estoque IA", version="0.2.0", lifespan=lifespan)

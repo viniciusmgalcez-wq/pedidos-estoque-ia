@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     # Mensageria Telegram
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
+    # Kill switch do polling (T-06): TELEGRAM_POLLING_DISABLED=1 desliga a task de getUpdates
+    telegram_polling_disabled: bool = False
 
 
 @lru_cache
