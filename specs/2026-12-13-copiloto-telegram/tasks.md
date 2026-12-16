@@ -137,3 +137,9 @@ T-15 fecha com tudo concluído
 - [x] T-13 (56cac42)
 - [x] T-14 (e30b448)
 - [x] T-15 (validação: 151 testes, build, lint, DoD — manual do bot pendente)
+
+## Correções derivadas do review (ciclo 1)
+
+- [x] T-R01 (bb3fc66) (Achado 1, bloqueio): gate de alertas pós-migração do chat legado — `telegram_configurado()` deve bastar o token (envio é por vínculo) ou o gate de alertas passa a "existe vínculo ativo"; ajustar `app/routers/mensageria.py:56` e status mostrado nas telas. Critério: com token válido + vínculo ativo e `TELEGRAM_CHAT_ID` removido do env, `talvez_alertar_estoque` envia de verdade (teste cobre o cenário).
+- [ ] T-R02 (Achado 2, major): copiloto valida `Usuario.ativo` — join em `_vinculo_ativo` filtrando `Usuario.ativo.is_(True)`; teste: admin desativado com vínculo ativo recebe recusa orientativa no chat.
+- [ ] T-R03 (Achados 5, 6, 7): (a) números de linha do relatório do lote batem com as linhas físicas do arquivo (cabeçalho não desloca índice); (b) `processar_updates` faz `rollback` no `except` do handler (uma falha não invalida as demais mensagens do lote); (c) confirmação de reposição recusa filial inativa com mensagem amigável. Critérios: um teste por subitem.
