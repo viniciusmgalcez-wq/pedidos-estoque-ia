@@ -130,7 +130,7 @@ T-15 fecha com tudo concluído
 - [x] T-06 (5f5623a)
 - [x] T-07 (871f821)
 - [x] T-08 (742d1d7)
-- [ ] T-09
+- [x] T-09 (d9da4ec)
 - [ ] T-10
 - [x] T-11 (cccce34)
 - [x] T-12 (83b0e6f)
