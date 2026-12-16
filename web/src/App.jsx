@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { BrowserRouter, NavLink, Route, Routes, Navigate, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, Package, ReceiptText, Users, Sparkles, Settings, Boxes, LogOut, Menu, X, Bell, Building2, ChevronDown, Check, TriangleAlert, CircleCheck, ScrollText, KeyRound, UserRound } from 'lucide-react'
+import { LayoutDashboard, Package, ReceiptText, Users, Sparkles, Settings, Boxes, LogOut, Menu, X, Bell, Building2, ChevronDown, Check, TriangleAlert, CircleCheck, ScrollText, KeyRound, UserRound, Upload } from 'lucide-react'
 import { api, limparSessao, usuario, filialAtivaId, definirFilialAtiva } from './api.js'
 import { ThemeProvider, ThemeToggle, ToastProvider } from './ui'
 import { OndasFundo } from './art'
@@ -16,6 +16,7 @@ import Auditoria from './views/Auditoria'
 import Acessos from './views/Acessos'
 import Conta from './views/Conta'
 import Filiais from './views/Filiais'
+import Importacoes from './views/Importacoes'
 
 const NAV = [
   { id: 'painel', caminho: '/dashboard', rotulo: 'Dashboard', icone: LayoutDashboard, perfis: ['admin', 'vendedor', 'estoquista'] },
@@ -23,6 +24,7 @@ const NAV = [
   { id: 'estoque', caminho: '/estoque', rotulo: 'Estoque', icone: Boxes, perfis: ['admin', 'vendedor', 'estoquista'] },
   { id: 'pedidos', caminho: '/pedidos', rotulo: 'Pedidos', icone: ReceiptText, perfis: ['admin', 'vendedor'] },
   { id: 'clientes', caminho: '/clientes', rotulo: 'Clientes', icone: Users, perfis: ['admin', 'vendedor'] },
+  { id: 'importacoes', caminho: '/importacoes', rotulo: 'Importações', icone: Upload, perfis: ['admin', 'vendedor', 'estoquista'] },
   { id: 'assistente', caminho: '/assistente', rotulo: 'Assistente de IA', icone: Sparkles, perfis: ['admin', 'vendedor', 'estoquista'] },
   { id: 'filiais', caminho: '/filiais', rotulo: 'Filiais', icone: Building2, perfis: ['admin'] },
   { id: 'acessos', caminho: '/acessos', rotulo: 'Acessos', icone: KeyRound, perfis: ['admin'] },
@@ -365,6 +367,7 @@ function Shell() {
           <Route path="/estoque" element={<Estoque perfil={user.perfil} filialId={filialId} />} />
           <Route path="/pedidos" element={<Pedidos perfil={user.perfil} filialId={filialId} />} />
           <Route path="/clientes" element={<Clientes perfil={user.perfil} />} />
+          <Route path="/importacoes" element={<Importacoes perfil={user.perfil} />} />
           <Route path="/assistente" element={<Assistente />} />
           <Route path="/filiais" element={<Filiais perfil={user.perfil} />} />
           <Route path="/acessos" element={<Acessos perfil={user.perfil} usuarioAtual={user} />} />
