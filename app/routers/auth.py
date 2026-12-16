@@ -9,8 +9,10 @@ from app import auth as auth_service
 from app.auth import criar_token, get_usuario_atual
 from app.database import get_db
 from app.filiais_svc import garantir_matriz
-from app.models import AuditoriaEvento, Filial, MovimentacaoEstoque, Pedido, Perfil, Usuario
+from app.models import AuditoriaEvento, Filial, MovimentacaoEstoque, Pedido, Perfil, Usuario, VinculoTelegram
 from app.schemas.auth import EMAIL_REGEX, AlterarSenhaEntrada, LoginEntrada, TokenSaida, UsuarioCriacao, UsuarioSaida
+from app.schemas.configuracao import VinculoTelegramCriadoSaida, VinculoTelegramProprioCriacao, VinculoTelegramSaida
+from app.mensageria import telegram
 from app.security import cliente_ip
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -146,6 +148,80 @@ async def remover_usuario(
         recurso="usuarios",
         recurso_id=alvo.id,
         detalhe=f"email={alvo.email} perfil={alvo.perfil.value}",
+        ip=cliente_ip(request),
+        usuario_id=usuario.id,
+    )
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Vínculo do PRÓPRIO usuário com o Telegram (RF-01) — chat sempre mascarado
+# ---------------------------------------------------------------------------
+
+
+@router.get("/telegram", response_model=VinculoTelegramSaida | None)
+async def meu_vinculo_telegram(
+    usuario: Usuario = Depends(get_usuario_atual),
+    db: AsyncSession = Depends(get_db),
+):
+    vinculo = await db.scalar(select(VinculoTelegram).where(VinculoTelegram.usuario_id == usuario.id))
+    return telegram.vinculo_saida(vinculo) if vinculo is not None else None
+
+
+@router.post("/telegram", response_model=VinculoTelegramCriadoSaida, status_code=201)
+async def criar_meu_vinculo_telegram(
+    dados: VinculoTelegramProprioCriacao,
+    request: Request,
+    usuario: Usuario = Depends(get_usuario_atual),
+    db: AsyncSession = Depends(get_db),
+):
+    existente = await db.scalar(select(VinculoTelegram).where(VinculoTelegram.usuario_id == usuario.id))
+    if existente is not None:
+        raise HTTPException(status_code=409, detail="Você já possui um vínculo de Telegram. Remova-o antes de criar outro.")
+    chat_id = dados.chat_id.strip()
+    vinculo_chat = await db.scalar(select(VinculoTelegram).where(VinculoTelegram.chat_id == chat_id))
+    if vinculo_chat is not None:
+        raise HTTPException(status_code=409, detail="Este chat já está vinculado a outro usuário")
+
+    vinculo = VinculoTelegram(usuario_id=usuario.id, chat_id=chat_id)
+    db.add(vinculo)
+    await db.commit()
+    await db.refresh(vinculo)
+    teste_ok, teste_detalhe = await telegram.enviar_teste_vinculo(db, chat_id)
+    await auditoria.registrar(
+        db,
+        acao="telegram.vinculo_criar",
+        recurso="vinculos_telegram",
+        recurso_id=vinculo.id,
+        detalhe=(
+            f"usuario_id={usuario.id} chat={telegram.mascarar_chat(chat_id)} "
+            f"teste={'ok' if teste_ok else 'falhou: ' + teste_detalhe[:120]}"
+        ),
+        ip=cliente_ip(request),
+        usuario_id=usuario.id,
+    )
+    saida = telegram.vinculo_saida(vinculo).model_dump()
+    return VinculoTelegramCriadoSaida(**saida, teste_enviado=teste_ok, teste_detalhe=teste_detalhe)
+
+
+@router.delete("/telegram", status_code=204)
+async def remover_meu_vinculo_telegram(
+    request: Request,
+    usuario: Usuario = Depends(get_usuario_atual),
+    db: AsyncSession = Depends(get_db),
+):
+    vinculo = await db.scalar(select(VinculoTelegram).where(VinculoTelegram.usuario_id == usuario.id))
+    if vinculo is None:
+        raise HTTPException(status_code=404, detail="Você não possui um vínculo de Telegram")
+    detalhe = f"usuario_id={usuario.id} chat={telegram.mascarar_chat(vinculo.chat_id)}"
+    await db.delete(vinculo)
+    await db.commit()
+    await auditoria.registrar(
+        db,
+        acao="telegram.vinculo_remover",
+        recurso="vinculos_telegram",
+        recurso_id=vinculo.id,
+        detalhe=detalhe,
         ip=cliente_ip(request),
         usuario_id=usuario.id,
     )

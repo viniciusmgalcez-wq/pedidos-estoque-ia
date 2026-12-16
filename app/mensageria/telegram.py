@@ -5,8 +5,11 @@ from __future__ import annotations
 import logging
 
 import httpx
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.models import ConfiguracaoEmpresa
+from app.schemas.configuracao import VinculoTelegramSaida
 
 log = logging.getLogger("mensageria.telegram")
 
@@ -15,6 +18,44 @@ TELEGRAM_API = "https://api.telegram.org"
 
 class TelegramErro(Exception):
     """Falha ao enviar mensagem ao Telegram."""
+
+
+def mascarar_chat(chat_id: str) -> str:
+    """Mascara o chat_id para exibição (constitution nº 6: nunca por inteiro)."""
+    chat_id = (chat_id or "").strip()
+    if len(chat_id) <= 4:
+        return "****" if chat_id else ""
+    return f"{chat_id[:2]}…{chat_id[-2:]}"
+
+
+def vinculo_saida(vinculo) -> VinculoTelegramSaida:
+    """Serializa um VínculoTelegram com o chat mascarado (nunca inteiro)."""
+    return VinculoTelegramSaida(
+        id=vinculo.id,
+        usuario_id=vinculo.usuario_id,
+        usuario_nome=vinculo.usuario.nome if vinculo.usuario is not None else "",
+        chat_id_mascarado=mascarar_chat(vinculo.chat_id),
+        horario_resumo=vinculo.horario_resumo,
+        ativo=vinculo.ativo,
+        created_at=vinculo.created_at,
+    )
+
+
+async def enviar_teste_vinculo(db: AsyncSession, chat_id: str) -> tuple[bool, str]:
+    """Envia a mensagem de teste para o chat de um vínculo recém-criado.
+
+    Degradável (constitution nº 7): em vez de levantar, retorna (False, motivo).
+    """
+    cfg = await db.get(ConfiguracaoEmpresa, 1)
+    texto = formatar_teste(
+        cfg.empresa_nome if cfg else "Pedidos & Estoque",
+        cfg.unidade_nome if cfg else "Matriz",
+    )
+    try:
+        await enviar_mensagem(texto, chat_id=chat_id)
+    except TelegramErro as exc:
+        return False, str(exc)
+    return True, "Mensagem de teste enviada"
 
 
 def telegram_configurado() -> bool:

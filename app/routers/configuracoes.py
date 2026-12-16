@@ -6,11 +6,19 @@ from app import auditoria
 from app import auth as auth_service
 from app.auth import exige_perfil
 from app.database import get_db
-from app.models import ConfiguracaoEmpresa, Filial, Perfil, Usuario
+from app.models import ConfiguracaoEmpresa, Filial, Perfil, Usuario, VinculoTelegram
 from app.schemas.auth import UsuarioCriacao, UsuarioSaida
 from app.filiais_svc import garantir_matriz
 from app.mensageria import telegram
-from app.schemas.configuracao import ConfiguracaoAtualizacao, ConfiguracaoSaida, UsuarioAtualizacao
+from app.schemas.configuracao import (
+    ConfiguracaoAtualizacao,
+    ConfiguracaoSaida,
+    UsuarioAtualizacao,
+    VinculoHorarioAtualizacao,
+    VinculoTelegramCriacao,
+    VinculoTelegramCriadoSaida,
+    VinculoTelegramSaida,
+)
 from app.security import cliente_ip
 
 router = APIRouter(prefix="/configuracoes", tags=["configuracoes"])
@@ -186,3 +194,119 @@ async def atualizar_usuario(
         usuario_id=admin.id,
     )
     return alvo
+
+
+# ---------------------------------------------------------------------------
+# Vínculos de Telegram (RF-01) — chat sempre mascarado (constitution nº 6)
+# ---------------------------------------------------------------------------
+
+
+async def _criar_vinculo(
+    db: AsyncSession,
+    *,
+    usuario_id: int,
+    chat_id: str,
+) -> tuple[VinculoTelegram, bool, str]:
+    """Cria o vínculo e dispara a mensagem de teste. Retorna (vínculo, teste_enviado, detalhe)."""
+    vinculo = VinculoTelegram(usuario_id=usuario_id, chat_id=chat_id)
+    db.add(vinculo)
+    await db.commit()
+    await db.refresh(vinculo)
+    teste_ok, teste_detalhe = await telegram.enviar_teste_vinculo(db, chat_id)
+    return vinculo, teste_ok, teste_detalhe
+
+
+@router.get("/telegram/vinculos", response_model=list[VinculoTelegramSaida])
+async def listar_vinculos(
+    _: Usuario = Depends(exige_perfil(Perfil.admin)),
+    db: AsyncSession = Depends(get_db),
+):
+    stmt = select(VinculoTelegram).order_by(VinculoTelegram.id)
+    return [telegram.vinculo_saida(v) for v in (await db.execute(stmt)).scalars().all()]
+
+
+@router.post("/telegram/vinculos", response_model=VinculoTelegramCriadoSaida, status_code=201)
+async def criar_vinculo(
+    dados: VinculoTelegramCriacao,
+    request: Request,
+    admin: Usuario = Depends(exige_perfil(Perfil.admin)),
+    db: AsyncSession = Depends(get_db),
+):
+    alvo = await db.get(Usuario, dados.usuario_id)
+    if alvo is None:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+
+    chat_id = dados.chat_id.strip()
+    vinculo_usuario = await db.scalar(select(VinculoTelegram).where(VinculoTelegram.usuario_id == alvo.id))
+    if vinculo_usuario is not None:
+        raise HTTPException(status_code=409, detail="Este usuário já possui um vínculo de Telegram")
+    vinculo_chat = await db.scalar(select(VinculoTelegram).where(VinculoTelegram.chat_id == chat_id))
+    if vinculo_chat is not None:
+        raise HTTPException(status_code=409, detail="Este chat já está vinculado a outro usuário")
+
+    vinculo, teste_ok, teste_detalhe = await _criar_vinculo(db, usuario_id=alvo.id, chat_id=chat_id)
+    await auditoria.registrar(
+        db,
+        acao="telegram.vinculo_criar",
+        recurso="vinculos_telegram",
+        recurso_id=vinculo.id,
+        detalhe=(
+            f"usuario_id={alvo.id} chat={telegram.mascarar_chat(chat_id)} "
+            f"teste={'ok' if teste_ok else 'falhou: ' + teste_detalhe[:120]}"
+        ),
+        ip=cliente_ip(request),
+        usuario_id=admin.id,
+    )
+    saida = telegram.vinculo_saida(vinculo).model_dump()
+    return VinculoTelegramCriadoSaida(**saida, teste_enviado=teste_ok, teste_detalhe=teste_detalhe)
+
+
+@router.patch("/telegram/vinculos/{vinculo_id}", response_model=VinculoTelegramSaida)
+async def atualizar_horario_vinculo(
+    vinculo_id: int,
+    dados: VinculoHorarioAtualizacao,
+    request: Request,
+    admin: Usuario = Depends(exige_perfil(Perfil.admin)),
+    db: AsyncSession = Depends(get_db),
+):
+    vinculo = await db.get(VinculoTelegram, vinculo_id)
+    if vinculo is None:
+        raise HTTPException(status_code=404, detail="Vínculo não encontrado")
+    vinculo.horario_resumo = dados.horario_resumo
+    await db.commit()
+    await db.refresh(vinculo)
+    await auditoria.registrar(
+        db,
+        acao="telegram.vinculo_horario",
+        recurso="vinculos_telegram",
+        recurso_id=vinculo.id,
+        detalhe=f"horario_resumo={dados.horario_resumo}",
+        ip=cliente_ip(request),
+        usuario_id=admin.id,
+    )
+    return telegram.vinculo_saida(vinculo)
+
+
+@router.delete("/telegram/vinculos/{vinculo_id}", status_code=204)
+async def remover_vinculo(
+    vinculo_id: int,
+    request: Request,
+    admin: Usuario = Depends(exige_perfil(Perfil.admin)),
+    db: AsyncSession = Depends(get_db),
+):
+    vinculo = await db.get(VinculoTelegram, vinculo_id)
+    if vinculo is None:
+        raise HTTPException(status_code=404, detail="Vínculo não encontrado")
+    detalhe = f"usuario_id={vinculo.usuario_id} chat={telegram.mascarar_chat(vinculo.chat_id)}"
+    await db.delete(vinculo)
+    await db.commit()
+    await auditoria.registrar(
+        db,
+        acao="telegram.vinculo_remover",
+        recurso="vinculos_telegram",
+        recurso_id=vinculo_id,
+        detalhe=detalhe,
+        ip=cliente_ip(request),
+        usuario_id=admin.id,
+    )
+    return None

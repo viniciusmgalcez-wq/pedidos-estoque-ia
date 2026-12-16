@@ -4,12 +4,15 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import auditoria as auditoria_svc
 from app import auth as auth_service
 from app.config import get_settings
 from app.database import SessionLocal
-from app.models import Perfil, Usuario
+from app.models import Perfil, Usuario, VinculoTelegram
 from app.filiais_svc import garantir_matriz
+from app.mensageria import telegram
 from app.routers import assistente, auditoria, auth, clientes, configuracoes, dashboard, filiais, mensageria, pedidos, produtos
 from app.security import SecurityHeadersMiddleware, rate_limit_asgi
 
@@ -33,9 +36,51 @@ async def _garantir_admin() -> None:
             await db.commit()
 
 
+async def _migrar_chat_legado(db: AsyncSession | None = None) -> None:
+    """RF-01: na primeira execução, migra o telegram_chat_id da config (env) para um
+    vínculo do admin e limpa o campo da config (mantendo o token). Idempotente: roda
+    apenas se nenhum vínculo existir ainda."""
+    cfg = get_settings()
+    chat_legado = cfg.telegram_chat_id.strip()
+    if not chat_legado:
+        return
+
+    própria = db is None
+    if própria:
+        db = SessionLocal()
+    try:
+        ja_tem_vinculo = await db.scalar(select(VinculoTelegram.id).limit(1))
+        if ja_tem_vinculo is not None:
+            return
+        admin = (
+            await db.execute(
+                select(Usuario)
+                .where(Usuario.perfil == Perfil.admin, Usuario.ativo.is_(True))
+                .order_by(Usuario.id)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if admin is None:
+            return
+        db.add(VinculoTelegram(usuario_id=admin.id, chat_id=chat_legado))
+        await db.commit()
+        cfg.telegram_chat_id = ""  # migração feita: limpa o chat, mantém o token
+        await auditoria_svc.registrar(
+            db,
+            acao="telegram.vinculo_migrar",
+            recurso="vinculos_telegram",
+            recurso_id=admin.id,
+            detalhe=f"usuario_id={admin.id} chat={telegram.mascarar_chat(chat_legado)} origem=config_legada",
+        )
+    finally:
+        if própria:
+            await db.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await _garantir_admin()
+    await _migrar_chat_legado()
     yield
 
 
