@@ -60,8 +60,11 @@ async def enviar_teste_vinculo(db: AsyncSession, chat_id: str) -> tuple[bool, st
 
 
 def telegram_configurado() -> bool:
+    """Basta o token (T-R01): o envio é por vínculo (enviar_para_usuario), não pelo
+    chat global. O chat legado foi migrado para um vínculo do admin e limpo da
+    config, então exigir TELEGRAM_CHAT_ID desligaria alertas com token válido."""
     cfg = get_settings()
-    return bool(cfg.telegram_bot_token.strip() and cfg.telegram_chat_id.strip())
+    return bool(cfg.telegram_bot_token.strip())
 
 
 async def chat_de_usuario(db: AsyncSession, usuario_id: int) -> str | None:

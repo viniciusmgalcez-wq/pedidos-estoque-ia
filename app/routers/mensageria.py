@@ -34,14 +34,18 @@ def _mascarar_chat(chat_id: str) -> str:
 
 @router.get("/telegram/status", response_model=TelegramStatus)
 async def status_telegram(
-    _: Usuario = Depends(exige_perfil(Perfil.admin)),
+    admin: Usuario = Depends(exige_perfil(Perfil.admin)),
     db: AsyncSession = Depends(get_db),
 ):
     cfg_env = get_settings()
     cfg = await db.get(ConfiguracaoEmpresa, 1)
+    # T-R01: o envio é por vínculo — sem chat global, o status mostra o chat
+    # (mascarado) do vínculo ativo do próprio admin.
+    chat_global = cfg_env.telegram_chat_id.strip()
+    chat_exibicao = chat_global or (await telegram.chat_de_usuario(db, admin.id) or "")
     return TelegramStatus(
         configurado=telegram.telegram_configurado(),
-        chat_id_mascarado=_mascarar_chat(cfg_env.telegram_chat_id),
+        chat_id_mascarado=_mascarar_chat(chat_exibicao),
         alertas_estoque_ativos=bool(cfg.telegram_alertas_estoque) if cfg else True,
         alertas_pedidos_ativos=bool(cfg.telegram_alertas_pedidos) if cfg else False,
     )
@@ -56,7 +60,15 @@ async def teste_telegram(
     if not telegram.telegram_configurado():
         raise HTTPException(
             status_code=422,
-            detail="Defina TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID no .env",
+            detail="Defina TELEGRAM_BOT_TOKEN no .env",
+        )
+    # T-R01: envio por vínculo — usa o chat do vínculo ativo do admin; o chat
+    # global do env vale apenas como fallback (legado pré-migração).
+    chat = await telegram.chat_de_usuario(db, admin.id) or get_settings().telegram_chat_id.strip()
+    if not chat:
+        raise HTTPException(
+            status_code=422,
+            detail="Nenhum vínculo ativo de Telegram para o admin e TELEGRAM_CHAT_ID não definido",
         )
     cfg = await db.get(ConfiguracaoEmpresa, 1)
     texto = telegram.formatar_teste(
@@ -64,7 +76,7 @@ async def teste_telegram(
         cfg.unidade_nome if cfg else "Matriz",
     )
     try:
-        await telegram.enviar_mensagem(texto)
+        await telegram.enviar_mensagem(texto, chat_id=chat)
     except telegram.TelegramErro as exc:
         await auditoria.registrar(
             db,

@@ -189,14 +189,14 @@ export default function Configuracoes({ perfil }) {
               <Send size={18} className="text-sky-600" /> Mensageria Telegram
             </div>
             {statusTg?.configurado ? (
-              <Badge cor="verde"><span className="inline-flex items-center gap-1"><CircleCheck size={12} /> Conectado · chat {statusTg.chat_id_mascarado}</span></Badge>
+              <Badge cor="verde"><span className="inline-flex items-center gap-1"><CircleCheck size={12} /> Conectado{statusTg.chat_id_mascarado ? <> · chat {statusTg.chat_id_mascarado}</> : null}</span></Badge>
             ) : (
-              <Badge cor="amarelo"><span className="inline-flex items-center gap-1"><CircleAlert size={12} /> Configure o .env</span></Badge>
+              <Badge cor="amarelo"><span className="inline-flex items-center gap-1"><CircleAlert size={12} /> Configure TELEGRAM_BOT_TOKEN no .env</span></Badge>
             )}
           </div>
           <p className="mb-4 text-sm text-slate-500">
-            Credenciais vêm de <code className="rounded bg-slate-100 px-1 dark:bg-white/10">TELEGRAM_BOT_TOKEN</code> e{' '}
-            <code className="rounded bg-slate-100 px-1 dark:bg-white/10">TELEGRAM_CHAT_ID</code> no servidor.
+            Credenciais vêm de <code className="rounded bg-slate-100 px-1 dark:bg-white/10">TELEGRAM_BOT_TOKEN</code> no servidor.
+            Cada mensagem vai ao chat do vínculo ativo de cada usuário (o chat global antigo é opcional, apenas fallback).
             Alertas disparam só na transição para estoque baixo (evita spam).
           </p>
           <div className="space-y-3">

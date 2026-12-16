@@ -327,12 +327,125 @@ async def test_rf04_falha_envio_pedido_nao_quebra_fluxo_e_audita(
 
 
 @pytest.mark.asyncio
-async def test_teste_telegram_endpoint(cliente_http, headers, monkeypatch):
+async def test_teste_telegram_endpoint(cliente_http, headers, usuarios, db, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "telegram_chat_id", "")  # sem fallback global
+
     async def fake_enviar(texto, chat_id=None):
         return {"ok": True}
 
     monkeypatch.setattr("app.mensageria.telegram.telegram_configurado", lambda: True)
     monkeypatch.setattr("app.mensageria.telegram.enviar_mensagem", fake_enviar)
+    # Sem vínculo nem chat global: recusa orientativa (não há destino possível).
+    resp = await cliente_http.post("/mensageria/telegram/teste", headers=headers("admin"))
+    assert resp.status_code == 422
+
+    # Com vínculo ativo do admin, envia ao chat do vínculo.
+    db.add(VinculoTelegram(usuario_id=usuarios["admin"].id, chat_id="888777", ativo=True))
+    await db.commit()
+    resp2 = await cliente_http.post("/mensageria/telegram/teste", headers=headers("admin"))
+    assert resp2.status_code == 200
+    assert resp2.json()["ok"] is True
+
+
+# ------------------------------------- T-R01: gate pós-migração do chat legado
+
+
+@pytest.mark.asyncio
+async def test_telegram_configurado_basta_o_token(monkeypatch):
+    """T-R01: envio é por vínculo — telegram_configurado() não pode exigir o chat global."""
+    from app.config import get_settings
+
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "telegram_bot_token", "token-valido")
+    monkeypatch.setattr(cfg, "telegram_chat_id", "")  # limpo pela migração do chat legado
+    assert telegram.telegram_configurado() is True
+
+    monkeypatch.setattr(cfg, "telegram_bot_token", "")
+    assert telegram.telegram_configurado() is False
+
+
+@pytest.mark.asyncio
+async def test_alerta_estoque_envia_apos_migracao_chat_legado(
+    cliente_http, headers, produto, usuarios, db, monkeypatch
+):
+    """T-R01 (criterio): token + vinculo ativo e TELEGRAM_CHAT_ID removido →
+    talvez_alertar_estoque envia de verdade (sem monkeypatch do gate)."""
+    from app.config import get_settings
+
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "telegram_bot_token", "token-valido")
+    monkeypatch.setattr(cfg, "telegram_chat_id", "")  # limpo pela migração do chat legado
+
+    matriz = await garantir_matriz(db)
+    db.add(VinculoTelegram(usuario_id=usuarios["estoquista"].id, chat_id="222333", ativo=True))
+    await db.commit()
+    del matriz
+
+    enviados = []
+
+    async def fake_enviar(texto, chat_id=None):
+        enviados.append(chat_id)
+        return {"ok": True}
+
+    monkeypatch.setattr("app.mensageria.telegram.enviar_mensagem", fake_enviar)
+
+    # estoque 5 → ajuste para 2 (mínimo) dispara alerta
+    resp = await cliente_http.post(
+        f"/produtos/{produto.id}/movimentar",
+        headers=headers("estoquista"),
+        json={"tipo": "ajuste", "quantidade": 2},
+    )
+    assert resp.status_code == 200
+    assert enviados == ["222333"]
+
+
+@pytest.mark.asyncio
+async def test_teste_telegram_endpoint_usa_vinculo_sem_chat_global(
+    cliente_http, headers, usuarios, db, monkeypatch
+):
+    """T-R01: com chat global vazio, o teste de envio vai ao chat do vínculo do admin."""
+    from app.config import get_settings
+
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "telegram_bot_token", "token-valido")
+    monkeypatch.setattr(cfg, "telegram_chat_id", "")
+
+    db.add(VinculoTelegram(usuario_id=usuarios["admin"].id, chat_id="999888", ativo=True))
+    await db.commit()
+
+    usados = []
+
+    async def fake_enviar(texto, chat_id=None):
+        usados.append(chat_id)
+        return {"ok": True}
+
+    monkeypatch.setattr("app.mensageria.telegram.enviar_mensagem", fake_enviar)
+
     resp = await cliente_http.post("/mensageria/telegram/teste", headers=headers("admin"))
     assert resp.status_code == 200
     assert resp.json()["ok"] is True
+    assert usados == ["999888"]
+
+
+@pytest.mark.asyncio
+async def test_status_telegram_sem_chat_global_mostra_vinculo(
+    cliente_http, headers, usuarios, db, monkeypatch
+):
+    """T-R01: com chat global vazio, o status continua 'configurado' e mostra o chat
+    (mascarado) do vínculo ativo do admin — telas não podem mostrar 'Configure o .env'."""
+    from app.config import get_settings
+
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "telegram_bot_token", "token-valido")
+    monkeypatch.setattr(cfg, "telegram_chat_id", "")
+
+    db.add(VinculoTelegram(usuario_id=usuarios["admin"].id, chat_id="999888", ativo=True))
+    await db.commit()
+
+    resp = await cliente_http.get("/mensageria/telegram/status", headers=headers("admin"))
+    assert resp.status_code == 200
+    corpo = resp.json()
+    assert corpo["configurado"] is True
+    assert corpo["chat_id_mascarado"] == "99…88"
