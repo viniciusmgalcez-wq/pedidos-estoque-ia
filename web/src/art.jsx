@@ -24,8 +24,10 @@ export function ProductArt({ sku, nome, className = '' }) {
   const [c1, c2] = PALETAS[h % PALETAS.length]
   const ang = 30 + (h % 5) * 25
   const fx = 20 + (h % 60)
-  const fy = 15 + ((h >> 3) % 70)
-  const r = 30 + ((h >> 6) % 40)
+  const fy = 15 + ((h >>> 3) % 70)
+  // Shifts precisam ser SEM sinal: `h` pode passar de 2^31 e `>>` tornaria
+  // fy/r negativos (r negativo em <circle> gera warning de parse no SVG).
+  const r = 30 + ((h >>> 6) % 40)
   const iniciais = (nome || sku || '?')
     .split(/\s+/)
     .slice(0, 2)
@@ -47,7 +49,7 @@ export function ProductArt({ sku, nome, className = '' }) {
       <rect className="only-dark" width="120" height="120" fill="#05070f" opacity="0.35" />
       <circle cx={fx} cy={fy} r={r} fill={c1} opacity="0.3" />
       <circle cx={120 - fx} cy={120 - fy} r={r * 0.7} fill={c2} opacity="0.25" />
-      <rect x={0} y={95 + ((h >> 9) % 12)} width="120" height="2" fill={c2} opacity="0.5" transform={`rotate(${ang / 6} 60 60)`} />
+      <rect x={0} y={95 + ((h >>> 9) % 12)} width="120" height="2" fill={c2} opacity="0.5" transform={`rotate(${ang / 6} 60 60)`} />
       <text
         x="60" y="68"
         textAnchor="middle"
