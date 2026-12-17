@@ -382,6 +382,42 @@ async def test_kill_switch_task_nao_roda(monkeypatch):
 # --- idempotência ------------------------------------------------------------
 
 
+async def test_erro_no_handler_nao_bloqueia_proxima_mensagem_do_lote(
+    db, engine, usuarios
+):
+    """Achado 6 (T-R03b): handler que falha no meio do lote (flush que viola
+    constraint → sessão inválida, PendingRollbackError) não impede o
+    processamento das mensagens seguintes — o polling desfaz com rollback
+    (constitution nº 7)."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    db.add(VinculoTelegram(usuario_id=usuarios["admin"].id, chat_id="123"))
+    await db.commit()
+
+    processadas: list[str] = []
+
+    async def handler(mensagem, chat_id, sessao):
+        if mensagem["texto"] == "quebra":
+            # flush que viola a unique de chat_id: IntegrityError propaga e a
+            # sessão fica em estado "rollback required"
+            sessao.add(VinculoTelegram(usuario_id=usuarios["admin"].id, chat_id="123"))
+            await sessao.flush()
+            return
+        # segunda mensagem: precisa de uma sessão utilizável
+        await sessao.execute(select(1))
+        processadas.append(mensagem["texto"])
+
+    updates = [
+        {"update_id": 1, "message": {"message_id": 1, "text": "quebra", "chat": {"id": 7}}},
+        {"update_id": 2, "message": {"message_id": 2, "text": "segunda", "chat": {"id": 7}}},
+    ]
+    poller = polling.TelegramPoller(handler=handler, fabrica_db=async_sessionmaker(engine))
+
+    await poller.processar_updates(updates)
+
+    assert processadas == ["segunda"]
+
+
 async def test_mesmo_update_id_processado_uma_vez(monkeypatch):
     chamadas = []
 

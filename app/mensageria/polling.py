@@ -176,6 +176,10 @@ class TelegramPoller:
                     await handler(mensagem, chat_id, db)
                 except Exception:  # noqa: BLE001 — degrada, não quebra (constitution nº 7)
                     log.exception("erro no handler de mensagem: chat=%s", mascarar_chat(chat_id))
+                    # T-R03b: falha no meio do lote (ex.: flush violando constraint)
+                    # deixa a sessão inválida (PendingRollbackError) para as
+                    # mensagens seguintes — desfaz o estado sujo antes de seguir.
+                    await db.rollback()
 
     # -- loop principal --------------------------------------------------------
 
