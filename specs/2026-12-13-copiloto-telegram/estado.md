@@ -1,6 +1,6 @@
 Feature: copiloto-telegram
-Fase atual: 6
+Fase atual: 7
 Última atualização: 2026-12-13
-Próximo passo: 15/15 tasks verdes (151 testes, build/lint ok) → wf-review
-Bloqueios: itens de DoD que exigem bot real (alerta recebido no Telegram, confirmação manual) ficam para o roteiro E2E do review
+Próximo passo: fase 7 (wf-review) concluída — CONVERGIDO no ciclo 1 (160 testes, build/lint ok, review.md) → wf-finish
+Bloqueios: (1) roteiro E2E manual pendente com bot real (vínculo → alerta → /reposicao → confirmar → resumo); (2) dívida do review a decidir: Achados 3, 4, 8 e fuso horário do resumo (ver review.md → Riscos assumidos)
 Retro: —
