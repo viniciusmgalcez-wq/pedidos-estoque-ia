@@ -33,16 +33,16 @@ export function ThemeToggle({ className = '' }) {
 
 const IMAGENS_BANNER = {
   ondas: {
-    claro: '/assets/banners/banner-operacao.webp',
-    escuro: '/assets/banners/banner-ondas-escuro.webp',
+    claro: '/assets/banners/banner-operacao.svg',
+    escuro: '/assets/banners/banner-ondas-escuro.svg',
   },
   grafico: {
     claro: '/assets/banners/banner-dashboard.webp',
     escuro: '/assets/banners/banner-dashboard.webp',
   },
   circuito: {
-    claro: '/assets/banners/banner-assistente.webp',
-    escuro: '/assets/banners/banner-assistente.webp',
+    claro: '/assets/banners/banner-assistente.svg',
+    escuro: '/assets/banners/banner-assistente.svg',
   },
 }
 

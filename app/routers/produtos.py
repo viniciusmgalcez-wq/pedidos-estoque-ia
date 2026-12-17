@@ -4,12 +4,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import auditoria
 from app import estoque_svc
+from app import imagem_produto_svc
 from app.auth import exige_perfil, get_usuario_atual
 from app.database import get_db
 from app.filiais_svc import garantir_matriz
 from app.models import EstoqueFilial, Filial, MovimentacaoEstoque, Perfil, Produto, TipoMovimentacao, Usuario
 from app.schemas.dashboard import MovimentacaoSaida
-from app.schemas.produto import MovimentacaoEntrada, ProdutoAtualizacao, ProdutoEntrada, ProdutoSaida
+from app.schemas.produto import (
+    GerarImagemEntrada,
+    GerarImagemSaida,
+    MovimentacaoEntrada,
+    ProdutoAtualizacao,
+    ProdutoEntrada,
+    ProdutoSaida,
+)
 from app.security import cliente_ip
 
 router = APIRouter(prefix="/produtos", tags=["produtos"])
@@ -37,6 +45,7 @@ def _to_saida(p: Produto, estoque: EstoqueFilial) -> ProdutoSaida:
         preco_centavos=p.preco_centavos,
         estoque_atual=estoque.estoque_atual,
         estoque_minimo=estoque.estoque_minimo,
+        imagem_url=p.imagem_url,
         ativo=p.ativo,
         alerta_estoque=estoque.estoque_atual <= estoque.estoque_minimo,
         filial_id=estoque.filial_id,
@@ -67,6 +76,33 @@ async def listar(
         saida.append(item)
     await db.commit()  # persiste linhas criadas sob demanda
     return saida
+
+
+@router.post("/gerar-imagem", response_model=GerarImagemSaida)
+async def gerar_imagem(
+    dados: GerarImagemEntrada,
+    request: Request,
+    usuario: Usuario = Depends(exige_perfil(Perfil.admin, Perfil.estoquista)),
+    db: AsyncSession = Depends(get_db),
+):
+    resultado = await imagem_produto_svc.gerar_imagem_produto(
+        dados.nome,
+        sku=dados.sku,
+        descricao=dados.descricao,
+    )
+    await auditoria.registrar(
+        db,
+        acao="produto.gerar_imagem",
+        recurso="produtos",
+        detalhe=f"sku={dados.sku or '-'} fonte={resultado.fonte} modelo={resultado.modelo}"[:200],
+        ip=cliente_ip(request),
+        usuario_id=usuario.id,
+    )
+    return GerarImagemSaida(
+        imagem_url=resultado.imagem_url,
+        modelo=resultado.modelo,
+        fonte=resultado.fonte,
+    )
 
 
 @router.post("", response_model=ProdutoSaida, status_code=201)

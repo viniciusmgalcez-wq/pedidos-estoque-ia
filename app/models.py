@@ -10,6 +10,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     func,
 )
@@ -76,6 +77,7 @@ class Produto(Base):
     preco_centavos: Mapped[int] = mapped_column(Integer)
     estoque_atual: Mapped[int] = mapped_column(Integer, default=0)
     estoque_minimo: Mapped[int] = mapped_column(Integer, default=0)
+    imagem_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     ativo: Mapped[bool] = mapped_column(Boolean, default=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

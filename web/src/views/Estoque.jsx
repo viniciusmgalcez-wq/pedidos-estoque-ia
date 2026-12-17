@@ -73,16 +73,16 @@ export default function Estoque({ perfil, filialId }) {
     <div className="space-y-5">
       <div className="relative min-h-28 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-white/10 dark:bg-slate-950">
         <img
-          src="/assets/banners/banner-operacao.webp"
+          src="/assets/banners/banner-operacao.svg"
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 h-full w-[58%] object-cover object-right opacity-90 dark:hidden"
+          className="pointer-events-none absolute inset-y-0 right-0 h-full w-[58%] object-cover object-right opacity-95 dark:hidden"
         />
         <img
-          src="/assets/banners/banner-ondas-escuro.webp"
+          src="/assets/banners/banner-ondas-escuro.svg"
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 hidden h-full w-[58%] object-cover object-right opacity-45 dark:block"
+          className="pointer-events-none absolute inset-y-0 right-0 hidden h-full w-[58%] object-cover object-right opacity-55 dark:block"
         />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-white via-white/90 to-transparent dark:from-slate-950 dark:via-slate-950/88 dark:to-transparent" />
         <div className="relative flex min-h-28 flex-wrap items-center justify-between gap-3 px-5 py-4">

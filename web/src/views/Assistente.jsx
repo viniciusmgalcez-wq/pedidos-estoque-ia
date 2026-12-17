@@ -39,10 +39,10 @@ export default function Assistente() {
     <div className="mx-auto flex h-[calc(100vh-7.5rem)] max-w-3xl flex-col">
       <div className="relative min-h-24 overflow-hidden rounded-2xl border border-blue-100 bg-[#09265c] px-5 py-4 shadow-sm dark:border-white/10">
         <img
-          src="/assets/banners/banner-assistente.webp"
+          src="/assets/banners/banner-assistente.svg"
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-right opacity-85"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-right opacity-95"
         />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#09265c] via-[#09265c]/90 to-[#09265c]/25" />
         <div className="relative flex items-center gap-3">

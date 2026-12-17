@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" preserveAspectRatio="xMaxYMid slice">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="0.4">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="48%" stop-color="#f8fbff"/>
+      <stop offset="100%" stop-color="#e6f2fe"/>
+    </linearGradient>
+    <linearGradient id="w1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#bae6fd" stop-opacity="0.1"/>
+      <stop offset="55%" stop-color="#38bdf8" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.42"/>
+    </linearGradient>
+    <linearGradient id="w2" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.08"/>
+      <stop offset="60%" stop-color="#22d3ee" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.48"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#0ea5e9" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="cube" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#bae6fd" stop-opacity="0.55"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="320" fill="url(#bg)"/>
+  <!-- multi-layer frosted glass fluid waves -->
+  <path d="M380 320 C 560 205 740 272 930 152 C 1030 88 1122 58 1200 72 L 1200 320 Z" fill="url(#w1)"/>
+  <path d="M490 320 C 680 232 835 282 1015 186 C 1098 142 1156 126 1200 134 L 1200 320 Z" fill="url(#w2)"/>
+  <path d="M380 320 C 560 205 740 272 930 152 C 1030 88 1122 58 1200 72" fill="none" stroke="url(#ribbon)" stroke-width="2.4"/>
+  <path d="M490 320 C 680 232 835 282 1015 186 C 1098 142 1156 126 1200 134" fill="none" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.8"/>
+  <path d="M620 320 C 790 264 935 292 1090 228 C 1142 206 1178 198 1200 202" fill="none" stroke="#0284c7" stroke-opacity="0.32" stroke-width="1.4"/>
+  <!-- subtle floating glass isometric accents -->
+  <g transform="translate(1012, 82)" opacity="0.82">
+    <polygon points="0,-24 22,-12 0,0 -22,-12" fill="#ffffff" stroke="#7dd3fc" stroke-width="1.2"/>
+    <polygon points="-22,-12 0,0 0,24 -22,12" fill="url(#cube)" stroke="#7dd3fc" stroke-width="1.2"/>
+    <polygon points="22,-12 0,0 0,24 22,12" fill="#bae6fd" fill-opacity="0.65" stroke="#38bdf8" stroke-width="1.2"/>
+  </g>
+  <g transform="translate(1096, 134)" opacity="0.72">
+    <polygon points="0,-16 15,-8 0,0 -15,-8" fill="#ffffff" stroke="#38bdf8" stroke-width="1.1"/>
+    <polygon points="-15,-8 0,0 0,16 -15,8" fill="url(#cube)" stroke="#38bdf8" stroke-width="1.1"/>
+    <polygon points="15,-8 0,0 0,16 15,8" fill="#7dd3fc" fill-opacity="0.65" stroke="#0ea5e9" stroke-width="1.1"/>
+  </g>
+</svg>

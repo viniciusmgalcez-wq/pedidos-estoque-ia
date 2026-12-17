@@ -15,6 +15,7 @@
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index.py" },
     { "source": "/assets/(.*)", "destination": "/web/assets/$1" },
+    { "source": "/(favicon\\.svg|favicon-32\\.png|apple-touch-icon\\.png|og-cover\\.png|icons\\.svg)", "destination": "/web/$1" },
     { "source": "/((?!api/|web/).*)", "destination": "/web/index.html" }
   ]
 }

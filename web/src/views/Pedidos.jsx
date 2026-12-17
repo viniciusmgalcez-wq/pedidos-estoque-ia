@@ -46,7 +46,7 @@ export default function Pedidos({ perfil, filialId }) {
     setCarrinho((c) => {
       const existe = c.find((i) => i.produto_id === p.id)
       if (existe) return c.map((i) => (i.produto_id === p.id ? { ...i, quantidade: i.quantidade + 1 } : i))
-      return [...c, { produto_id: p.id, nome: p.nome, sku: p.sku, preco_centavos: p.preco_centavos, quantidade: 1 }]
+      return [...c, { produto_id: p.id, nome: p.nome, sku: p.sku, imagem_url: p.imagem_url, preco_centavos: p.preco_centavos, quantidade: 1 }]
     })
   }
 
@@ -229,7 +229,7 @@ export default function Pedidos({ perfil, filialId }) {
               title={`${p.nome} — ${fmtMoeda(p.preco_centavos)}`}
               className="glass glass-hover relative h-12 w-12 overflow-hidden rounded-lg p-0"
             >
-              <ProductArt sku={p.sku} nome={p.nome} className="h-full w-full" />
+              <ProductArt sku={p.sku} nome={p.nome} imagemUrl={p.imagem_url} className="h-full w-full p-0.5" />
               <span className="absolute bottom-0 right-0 rounded-tl bg-slate-900/80 px-1 font-mono dark:bg-black/70 text-[9px] text-cyan-300">
                 {p.estoque_atual}
               </span>
@@ -245,7 +245,7 @@ export default function Pedidos({ perfil, filialId }) {
           ) : (
             carrinho.map((i) => (
               <div key={i.produto_id} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-white/[0.06] dark:bg-white/[0.02]">
-                <ProductArt sku={i.sku} nome={i.nome} className="h-8 w-8 shrink-0 rounded" />
+                <ProductArt sku={i.sku} nome={i.nome} imagemUrl={i.imagem_url} className="h-8 w-8 shrink-0 rounded p-0.5" />
                 <span className="min-w-0 flex-1 truncate text-sm text-slate-800 dark:text-white">{i.nome}</span>
                 <input
                   type="number" min="1" value={i.quantidade}

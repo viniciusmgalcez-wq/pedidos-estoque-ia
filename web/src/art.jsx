@@ -41,11 +41,12 @@ const PALETAS = [
   ['#a3e635', '#22d3ee'],
 ]
 
-export function ProductArt({ sku, nome, className = '' }) {
+export function ProductArt({ sku, nome, imagemUrl, fit = 'contain', className = '' }) {
   const [falhou, setFalhou] = useState(false)
-  const foto = !falhou ? imagemProdutoUrl(sku) : null
+  const foto = !falhou ? (imagemUrl || imagemProdutoUrl(sku)) : null
 
   if (foto) {
+    const modo = fit === 'cover' ? 'object-cover' : 'object-contain'
     return (
       <img
         src={foto}
@@ -53,7 +54,7 @@ export function ProductArt({ sku, nome, className = '' }) {
         loading="lazy"
         decoding="async"
         onError={() => setFalhou(true)}
-        className={`bg-[#eef4fb] object-cover object-center dark:bg-slate-900 ${className}`}
+        className={`bg-gradient-to-b from-[#e4ebf3] to-[#f4f7fb] ${modo} object-center dark:from-slate-800 dark:to-slate-900 ${className}`}
       />
     )
   }
