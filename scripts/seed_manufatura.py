@@ -18,6 +18,7 @@ from app.database import SessionLocal
 from app.models import (
     Cliente,
     ConfiguracaoEmpresa,
+    Filial,
     ItemPedido,
     MovimentacaoEstoque,
     Pedido,
@@ -75,14 +76,23 @@ async def limpar_demo(db) -> None:
 
 
 async def garantir_usuarios(db) -> list[Usuario]:
+    filial = (await db.execute(select(Filial).order_by(Filial.id))).scalars().first()
     usuarios = []
     for nome, email, senha, perfil in USUARIOS:
         existe = await db.execute(select(Usuario).where(Usuario.email == email))
         u = existe.scalar_one_or_none()
         if u is None:
-            u = Usuario(nome=nome, email=email, senha_hash=auth_service.hash_senha(senha), perfil=perfil)
+            u = Usuario(
+                nome=nome,
+                email=email,
+                senha_hash=auth_service.hash_senha(senha),
+                perfil=perfil,
+                filial_id=filial.id if filial else None,
+            )
             db.add(u)
             await db.flush()
+        elif u.filial_id is None and filial:
+            u.filial_id = filial.id
         usuarios.append(u)
     return usuarios
 
@@ -159,6 +169,7 @@ async def main() -> None:
             pedido = Pedido(
                 cliente_id=plano["cliente"].id,
                 vendedor_id=plano["vendedor"].id,
+                filial_id=vendedores[0].filial_id,
                 status=plano["status"],
                 created_at=plano["criado_em"],
                 confirmed_at=plano["criado_em"] + timedelta(hours=3) if plano["status"] == StatusPedido.confirmado else None,

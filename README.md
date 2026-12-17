@@ -134,6 +134,20 @@ Veja `.env.example`. Principais:
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Alertas de estoque via Telegram |
 | `CORS_ORIGINS` | Origens permitidas do frontend |
 
+## Deploy (Vercel + Supabase)
+
+Produção: https://pedidos-estoque-ia.vercel.app
+
+- **Supabase** (Postgres gerenciado): projeto `pedidos-estoque-ia`. Migrations via
+  `alembic upgrade head` com `DATABASE_URL` apontando para o pooler de sessão (porta 5432);
+  o app em produção usa o pooler de transação (porta 6543) com `statement_cache_size=0`
+  (prepared statements desabilitados — ver `app/database.py`).
+- **Vercel**: um único projeto serve o web (build estático do Vite) e a API
+  (FastAPI serverless em `/api/*`, entrada em `api/index.py`, roteamento em `vercel.json`).
+- `TELEGRAM_POLLING_DISABLED=1` em produção: o polling do bot e o agendador do resumo são
+  tasks de processo único e não rodam em serverless — alertas/resumos continuam no ambiente
+  local; envio de mensagens pontuais continua funcionando.
+
 ## Testes
 
 ```bash

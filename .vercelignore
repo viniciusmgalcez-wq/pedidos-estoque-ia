@@ -1,0 +1,16 @@
+.git
+.venv
+.pytest_cache
+.ruff_cache
+mobile
+web/node_modules
+web/dist
+specs
+docs
+scripts
+tests
+.env
+.env.example
+*.md
+!README.md
+alembic
