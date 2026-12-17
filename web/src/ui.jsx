@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 import { Check, CheckCircle2, AlertTriangle, ChevronDown, Info, Search, Sun, Moon, X } from 'lucide-react'
 import { temaInicial, aplicarTema, alternarTema } from './tema'
-import { CircuitoFundo, GraficoFundo, OndasFundo } from './art'
 
 export const fmtMoeda = (centavos) =>
   (centavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -32,22 +31,59 @@ export function ThemeToggle({ className = '' }) {
 
 /* ---------- banner de página (identidade visual das telas) ---------- */
 
-const ARTES_BANNER = { ondas: OndasFundo, grafico: GraficoFundo, circuito: CircuitoFundo }
+const IMAGENS_BANNER = {
+  ondas: {
+    claro: '/assets/banners/banner-operacao.webp',
+    escuro: '/assets/banners/banner-ondas-escuro.webp',
+  },
+  grafico: {
+    claro: '/assets/banners/banner-dashboard.webp',
+    escuro: '/assets/banners/banner-dashboard.webp',
+  },
+  circuito: {
+    claro: '/assets/banners/banner-assistente.webp',
+    escuro: '/assets/banners/banner-assistente.webp',
+  },
+}
 
 export function PageBanner({ titulo, sub, icone: Icone, arte = 'ondas', tom = 'claro', acao, className = '' }) {
   const escuro = tom === 'escuro'
-  const Arte = ARTES_BANNER[arte]
+  const imgs = IMAGENS_BANNER[arte] || IMAGENS_BANNER.ondas
   return (
     <div
       className={`relative flex min-h-28 items-center overflow-hidden rounded-2xl shadow-sm ${
         escuro ? 'bg-[#0c3472]' : 'border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-950'
       } ${className}`}
     >
-      {Arte && <Arte className="absolute inset-y-0 right-0 h-full w-[46%]" />}
+      {escuro ? (
+        <img
+          src={imgs.escuro}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-right opacity-95"
+        />
+      ) : (
+        <>
+          <img
+            src={imgs.claro}
+            alt=""
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-y-0 right-0 h-full w-[58%] object-cover object-right dark:hidden ${
+              arte === 'ondas' ? 'opacity-90' : 'opacity-25'
+            }`}
+          />
+          <img
+            src={imgs.escuro}
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 hidden h-full w-[58%] object-cover object-right opacity-45 dark:block"
+          />
+        </>
+      )}
       <div
-        className={`absolute inset-0 ${escuro
-          ? 'bg-gradient-to-r from-[#0c3472] via-[#0c3472]/80 to-transparent'
-          : 'bg-gradient-to-r from-white via-white/80 to-transparent dark:from-slate-950 dark:via-slate-950/80 dark:to-transparent'}`}
+        className={`pointer-events-none absolute inset-0 ${escuro
+          ? 'bg-gradient-to-r from-[#0c3472] via-[#0c3472]/80 to-[#0c3472]/15'
+          : 'bg-gradient-to-r from-white via-white/90 to-transparent dark:from-slate-950 dark:via-slate-950/88 dark:to-transparent'}`}
       />
       <div className="relative flex w-full flex-wrap items-center justify-between gap-3 px-5 py-4">
         <div className="flex min-w-0 items-center gap-3">

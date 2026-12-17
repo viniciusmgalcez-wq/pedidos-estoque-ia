@@ -1,5 +1,27 @@
-// Arte procedural por produto: gradiente + formas determinísticas a partir do id/sku.
-// Sem rede, sem imagens externas — cada produto tem uma "capa" única e estável.
+import { useState } from 'react'
+
+// Arte por produto: render 3D de estúdio para o catálogo principal, com fallback
+// procedural determinístico (gradiente + formas por SKU) para novos SKUs cadastrados.
+
+const SKUS_COM_IMAGEM = new Set([
+  'MOT-0450',
+  'ENG-1208',
+  'ROL-6204',
+  'COR-A45',
+  'CHA-1020',
+  'PAR-1618',
+  'VAL-0312',
+  'SEN-PR18',
+  'CMP-0300',
+  'TIN-EPOX',
+  'HID-UN10',
+  'FIL-AR20',
+])
+
+function imagemProdutoUrl(sku) {
+  const codigo = (sku || '').trim().toUpperCase()
+  return SKUS_COM_IMAGEM.has(codigo) ? `/assets/produtos/${codigo}.webp` : null
+}
 
 function hash(str) {
   let h = 2166136261
@@ -20,6 +42,22 @@ const PALETAS = [
 ]
 
 export function ProductArt({ sku, nome, className = '' }) {
+  const [falhou, setFalhou] = useState(false)
+  const foto = !falhou ? imagemProdutoUrl(sku) : null
+
+  if (foto) {
+    return (
+      <img
+        src={foto}
+        alt={nome || sku || 'Produto'}
+        loading="lazy"
+        decoding="async"
+        onError={() => setFalhou(true)}
+        className={`bg-[#eef4fb] object-cover object-center dark:bg-slate-900 ${className}`}
+      />
+    )
+  }
+
   const h = hash(sku || nome || 'x')
   const [c1, c2] = PALETAS[h % PALETAS.length]
   const ang = 30 + (h % 5) * 25

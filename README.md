@@ -1,8 +1,14 @@
 # Pedidos & Estoque IA
 
+![Pedidos & Estoque IA — Capa](docs/images/capa-sistema.png)
+
 Sistema web de pedidos e controle de estoque com assistente de dados por IA — construído como MVP corporativo com foco em segurança: baixa atômica de estoque, pedidos concorrentes seguros, auditoria completa e consultas SQL **somente leitura** geradas por LLM.
 
 ![Stack](https://img.shields.io/badge/FastAPI-Backend-009485) ![React](https://img.shields.io/badge/React%2019-Frontend-61dafb) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Database-336791)
+
+## Arquitetura do Sistema
+
+![Arquitetura do Sistema — Pedidos & Estoque IA](docs/images/arquitetura-sistema.png)
 
 ## Funcionalidades
 

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { Download, Package, PackageCheck, TriangleAlert, CircleAlert, PackagePlus, PackageMinus } from 'lucide-react'
 import { api } from '../api.js'
 import { Badge, Modal, SearchField, Vazio, useToast } from '../ui'
-import { OndasFundo } from '../art'
 
 export default function Estoque({ perfil, filialId }) {
   const [produtos, setProdutos] = useState(null)
@@ -73,8 +72,19 @@ export default function Estoque({ perfil, filialId }) {
   return (
     <div className="space-y-5">
       <div className="relative min-h-28 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-white/10 dark:bg-slate-950">
-        <OndasFundo className="absolute inset-y-0 right-0 h-full w-[40%]" />
-        <div className="absolute inset-0 bg-gradient-to-r from-white via-white/95 to-white/20 dark:from-slate-950 dark:via-slate-950/95 dark:to-slate-950/20" />
+        <img
+          src="/assets/banners/banner-operacao.webp"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 h-full w-[58%] object-cover object-right opacity-90 dark:hidden"
+        />
+        <img
+          src="/assets/banners/banner-ondas-escuro.webp"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 hidden h-full w-[58%] object-cover object-right opacity-45 dark:block"
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-white via-white/90 to-transparent dark:from-slate-950 dark:via-slate-950/88 dark:to-transparent" />
         <div className="relative flex min-h-28 flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div className="min-w-0">
             <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">Controle de Estoque</h1>

@@ -197,7 +197,7 @@ export default function Produtos({ perfil, filialId }) {
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {filtrados.map((p, i) => (
             <div key={p.id} className="glass glass-hover anim-fade-up group overflow-hidden" style={{ animationDelay: `${Math.min(i, 8) * 50}ms` }}>
-              <div className="relative h-28 overflow-hidden border-b border-slate-100">
+              <div className="relative h-40 overflow-hidden border-b border-slate-100 bg-[#eef4fb] dark:border-white/[0.06] dark:bg-slate-900">
                 <ProductArt sku={p.sku} nome={p.nome} className="h-full w-full transition-transform duration-300 group-hover:scale-[1.04]" />
                 <div className="absolute right-3 top-3">
                   {p.alerta_estoque

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { DollarSign, ShoppingCart, Package, Users, TrendingUp, TriangleAlert } from 'lucide-react'
 import { api } from '../api.js'
 import { Kpi, Skeleton, Vazio, fmtMoeda } from '../ui'
-import { GraficoFundo } from '../art'
 import { ResponsiveContainer, AreaChart, Area, CartesianGrid, XAxis, YAxis, Tooltip, PieChart, Pie, Cell } from 'recharts'
 
 const STATUS_LABELS = {
@@ -63,9 +62,14 @@ export default function Dashboard({ irPara, filialId }) {
 
   return (
     <div className="space-y-6">
-      <div className="relative flex min-h-32 items-center overflow-hidden rounded-2xl bg-[#0c3472]">
-        <GraficoFundo className="absolute inset-y-0 right-0 h-full w-[48%]" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#0c3472] via-[#0c3472]/80 to-transparent" />
+      <div className="relative flex min-h-32 items-center overflow-hidden rounded-2xl bg-[#0c3472] shadow-sm">
+        <img
+          src="/assets/banners/banner-dashboard.webp"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-right opacity-95"
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0c3472] via-[#0c3472]/80 to-[#0c3472]/10" />
         <div className="relative px-5 py-5">
           <h1 className="font-display text-2xl font-bold tracking-tight text-white">Visão geral</h1>
           <p className="mt-1 text-sm text-blue-100">Resumo da operação agora.</p>

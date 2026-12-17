@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { LogIn, ShieldCheck, BarChart3, Boxes } from 'lucide-react'
 import { api, salvarSessao } from '../api.js'
 import { ThemeToggle } from '../ui'
-import { LogoMark, OndasFundo, PainelLoginFundo } from '../art'
+import { LogoMark } from '../art'
 
 export default function Login({ aoEntrar }) {
   const [email, setEmail] = useState('admin@local')
@@ -31,12 +31,17 @@ export default function Login({ aoEntrar }) {
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.05fr_0.95fr]">
       {/* painel de marca */}
-      <div className="relative hidden overflow-hidden lg:block">
-        <div className="absolute inset-0 bg-gradient-to-br from-[#0a2a63] via-[#0f3d85] to-[#071c42]" />
-        <PainelLoginFundo className="absolute inset-y-0 right-0 h-full w-[46%]" />
-        <OndasFundo className="absolute inset-x-0 bottom-0 h-44 w-full opacity-80" />
-        <div className="anim-drift absolute -right-20 -top-20 h-96 w-96 rounded-full bg-cyan-300/20 blur-[100px]" />
-        <div className="anim-drift absolute bottom-0 left-0 h-80 w-80 rounded-full bg-blue-300/20 blur-[100px]" style={{ animationDelay: '-6s' }} />
+      <div className="relative hidden overflow-hidden bg-[#071c42] lg:block">
+        <img
+          src="/assets/banners/login-hero.webp"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-right-bottom opacity-95"
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#071c42]/95 via-[#0a2a63]/75 to-[#071c42]/20" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#071c42]/80 via-transparent to-[#071c42]/45" />
+        <div className="anim-drift pointer-events-none absolute -right-20 -top-20 h-96 w-96 rounded-full bg-cyan-300/15 blur-[100px]" />
+        <div className="anim-drift pointer-events-none absolute bottom-0 left-0 h-80 w-80 rounded-full bg-blue-300/15 blur-[100px]" style={{ animationDelay: '-6s' }} />
         <div
           className="absolute inset-0 opacity-[0.06]"
           style={{

@@ -50,7 +50,7 @@ export default function Auditoria({ perfil }) {
   return (
     <div className="space-y-5">
       <PageBanner
-        imagem="/assets/light-waves.png"
+        arte="ondas"
         icone={ScrollText}
         titulo="Auditoria"
         sub="Trilha corporativa de ações sensíveis"
