@@ -72,18 +72,18 @@ export default function Estoque({ perfil, filialId }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-stretch gap-3">
-        <div className="relative min-h-28 min-w-0 flex-1 overflow-hidden rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm dark:border-white/10 dark:bg-slate-950">
-          <OndasFundo className="absolute inset-y-0 right-0 h-full w-[40%]" />
-          <div className="absolute inset-0 bg-gradient-to-r from-white via-white/95 to-white/20 dark:from-slate-950 dark:via-slate-950/95 dark:to-slate-950/20" />
-          <div className="relative flex h-full flex-col justify-center">
+      <div className="relative min-h-28 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-white/10 dark:bg-slate-950">
+        <OndasFundo className="absolute inset-y-0 right-0 h-full w-[40%]" />
+        <div className="absolute inset-0 bg-gradient-to-r from-white via-white/95 to-white/20 dark:from-slate-950 dark:via-slate-950/95 dark:to-slate-950/20" />
+        <div className="relative flex min-h-28 flex-wrap items-center justify-between gap-3 px-5 py-4">
+          <div className="min-w-0">
             <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">Controle de Estoque</h1>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Monitore níveis e movimentações</p>
           </div>
+          <button type="button" onClick={exportar} className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-200 dark:hover:bg-white/[0.06]">
+            <Download size={15} /> Exportar dados
+          </button>
         </div>
-        <button type="button" onClick={exportar} className="flex items-center justify-center gap-2 self-center rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-200 dark:hover:bg-white/[0.06]">
-          <Download size={15} /> Exportar dados
-        </button>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
