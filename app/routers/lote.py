@@ -72,14 +72,22 @@ def _sniff_separador(texto: str) -> str:
     return ","
 
 
-def _ler_csv(conteudo: bytes) -> list[list[str]]:
-    """Devolve as linhas do CSV (listas de células), sem o cabeçalho."""
+def _ler_csv(conteudo: bytes) -> list[tuple[int, list[str]]]:
+    """Devolve as linhas do CSV (sem o cabeçalho) com o NÚMERO FÍSICO da linha
+    no arquivo (1-based) — T-R03a: cabeçalho e linhas em branco contam no
+    índice, para o relatório apontar a linha que o usuário vê no arquivo."""
     texto = _decodificar(conteudo)
     separador = _sniff_separador(texto)
     leitor = csv.reader(io.StringIO(texto), delimiter=separador)
-    linhas = [[cel.strip() for cel in linha] for linha in leitor if any(cel.strip() for cel in linha)]
+    linhas: list[tuple[int, list[str]]] = []
+    for linha in leitor:
+        celulas = [cel.strip() for cel in linha]
+        if not any(celulas):
+            continue
+        # leitor.line_num = linha física do arquivo em que a linha termina
+        linhas.append((leitor.line_num, celulas))
     if linhas:
-        cabecalho = [cel.lower() for cel in linhas[0]]
+        cabecalho = [cel.lower() for cel in linhas[0][1]]
         if cabecalho[:1] == ["sku"] or all(c in cabecalho for c in ("sku", "quantidade")):
             linhas = linhas[1:]
     return linhas
@@ -127,18 +135,18 @@ def _validar_linha(
 
 
 def _processar(
-    linhas: list[list[str]],
+    linhas: list[tuple[int, list[str]]],
     produtos_por_sku: dict[str, Produto],
 ) -> tuple[list[ErroLinha], list[tuple[int, str, int]]]:
     """Validação linha a linha; erro em uma linha não trava o lote."""
     erros: list[ErroLinha] = []
     validas: list[tuple[int, str, int]] = []  # (linha, sku, quantidade)
-    for indice, celulas in enumerate(linhas, start=1):
-        resultado = _validar_linha(indice, celulas, produtos_por_sku)
+    for numero, celulas in linhas:
+        resultado = _validar_linha(numero, celulas, produtos_por_sku)
         if isinstance(resultado, ErroLinha):
             erros.append(resultado)
         else:
-            validas.append((indice, resultado[0], resultado[1]))
+            validas.append((numero, resultado[0], resultado[1]))
     return erros, validas
 
 
@@ -151,7 +159,7 @@ async def _produtos_por_sku(db: AsyncSession, skus: set[str]) -> dict[str, Produ
     return {p.sku: p for p in encontrados}
 
 
-def _recusar_acima_do_limite(linhas: list[list[str]]) -> None:
+def _recusar_acima_do_limite(linhas: list[tuple[int, list[str]]]) -> None:
     if len(linhas) > MAX_LINHAS:
         raise HTTPException(
             status_code=400,
@@ -177,10 +185,10 @@ async def preview_entradas(
             processadas=len(linhas),
             validas=0,
             rejeitadas=len(linhas),
-            erros=[ErroLinha(linha=i, motivo="filial inacessível para o usuário") for i in range(1, len(linhas) + 1)],
+            erros=[ErroLinha(linha=numero, motivo="filial inacessível para o usuário") for numero, _ in linhas],
         )
 
-    erros, validas = _processar(linhas, await _produtos_por_sku(db, {l[0] for l in linhas}))
+    erros, validas = _processar(linhas, await _produtos_por_sku(db, {celulas[0] for _, celulas in linhas}))
     return LoteEntradasRelatorio(
         processadas=len(linhas),
         validas=len(validas),
@@ -209,10 +217,10 @@ async def confirmar_entradas(
             processadas=len(linhas),
             validas=0,
             rejeitadas=len(linhas),
-            erros=[ErroLinha(linha=i, motivo="filial inacessível para o usuário") for i in range(1, len(linhas) + 1)],
+            erros=[ErroLinha(linha=numero, motivo="filial inacessível para o usuário") for numero, _ in linhas],
         )
 
-    catalogo = await _produtos_por_sku(db, {l[0] for l in linhas})
+    catalogo = await _produtos_por_sku(db, {celulas[0] for _, celulas in linhas})
     erros, validas = _processar(linhas, catalogo)
 
     # Mesma lógica de produtos.movimentar (tipo=entrada), acumulando saldo
@@ -309,7 +317,7 @@ def _validar_linha_pedido(
 
 
 def _agrupar_pedidos(
-    linhas: list[list[str]],
+    linhas: list[tuple[int, list[str]]],
     clientes_por_doc: dict[str, Cliente],
     produtos_por_sku: dict[str, Produto],
 ) -> tuple[list[ErroLinha], list[dict]]:
@@ -320,14 +328,14 @@ def _agrupar_pedidos(
     """
     erros: list[ErroLinha] = []
     grupos: list[dict] = []  # {documento, linha_inicial, linhas, itens: {sku: qtd}}
-    for indice, celulas in enumerate(linhas, start=1):
-        resultado = _validar_linha_pedido(indice, celulas, clientes_por_doc, produtos_por_sku)
+    for numero, celulas in linhas:
+        resultado = _validar_linha_pedido(numero, celulas, clientes_por_doc, produtos_por_sku)
         if isinstance(resultado, ErroLinha):
             erros.append(resultado)
             continue
         documento, sku, quantidade = resultado
         if not grupos or grupos[-1]["documento"] != documento:
-            grupos.append({"documento": documento, "linha_inicial": indice, "linhas": 0, "itens": {}})
+            grupos.append({"documento": documento, "linha_inicial": numero, "linhas": 0, "itens": {}})
         grupo = grupos[-1]
         grupo["linhas"] += 1
         grupo["itens"][sku] = grupo["itens"].get(sku, 0) + quantidade
@@ -360,7 +368,7 @@ async def _saldos_filial(db: AsyncSession, produto_ids: set[int], filial_id: int
 
 async def _preparar_lote_pedidos(
     db: AsyncSession,
-    linhas: list[list[str]],
+    linhas: list[tuple[int, list[str]]],
     filial: Filial,
 ) -> LotePedidosRelatorio:
     """Valida e agrupa o CSV de pedidos; devolve o relatório sem gravar nada.
@@ -368,8 +376,8 @@ async def _preparar_lote_pedidos(
     O estoque disponível é simulado em sequência (pedidos anteriores do lote
     consomem saldo), refletindo o efeito real da confirmação.
     """
-    catalogo = await _produtos_por_sku(db, {l[1] for l in linhas if len(l) >= 2 and l[1]})
-    clientes = await _clientes_por_documento(db, {l[0] for l in linhas if l and l[0]})
+    catalogo = await _produtos_por_sku(db, {celulas[1] for _, celulas in linhas if len(celulas) >= 2 and celulas[1]})
+    clientes = await _clientes_por_documento(db, {celulas[0] for _, celulas in linhas if celulas and celulas[0]})
     erros, grupos = _agrupar_pedidos(linhas, clientes, catalogo)
 
     disponivel = await _saldos_filial(
@@ -556,7 +564,7 @@ async def preview_pedidos(
 
     filial = await _filial_do_lote(db, filial_id, x_filial_id, usuario)
     if filial is None:
-        erros = [ErroLinha(linha=i, motivo="filial inacessível para o usuário") for i in range(1, len(linhas) + 1)]
+        erros = [ErroLinha(linha=numero, motivo="filial inacessível para o usuário") for numero, _ in linhas]
         return LotePedidosRelatorio(
             formato=FORMATO_PEDIDOS,
             processadas=len(linhas),
@@ -582,7 +590,7 @@ async def confirmar_pedidos(
 
     filial = await _filial_do_lote(db, filial_id, x_filial_id, usuario)
     if filial is None:
-        erros = [ErroLinha(linha=i, motivo="filial inacessível para o usuário") for i in range(1, len(linhas) + 1)]
+        erros = [ErroLinha(linha=numero, motivo="filial inacessível para o usuário") for numero, _ in linhas]
         return LotePedidosRelatorio(
             formato=FORMATO_PEDIDOS,
             processadas=len(linhas),
@@ -591,8 +599,8 @@ async def confirmar_pedidos(
             erros=erros,
         )
 
-    catalogo = await _produtos_por_sku(db, {l[1] for l in linhas if len(l) >= 2 and l[1]})
-    clientes = await _clientes_por_documento(db, {l[0] for l in linhas if l and l[0]})
+    catalogo = await _produtos_por_sku(db, {celulas[1] for _, celulas in linhas if len(celulas) >= 2 and celulas[1]})
+    clientes = await _clientes_por_documento(db, {celulas[0] for _, celulas in linhas if celulas and celulas[0]})
     erros, grupos = _agrupar_pedidos(linhas, clientes, catalogo)
 
     disponivel = await _saldos_filial(

@@ -26,7 +26,8 @@ def _csv(sep: str = ",", linhas: list[tuple[str, str, str]] | None = None) -> by
 
 
 def _lote_50_com_3_invalidas(sep: str = ",") -> list[tuple[str, str, str]]:
-    """50 linhas: 47 válidas alternando SKUs e 3 inválidas (linhas 11, 25, 40 do arquivo)."""
+    """50 linhas: 47 válidas alternando SKUs e 3 inválidas (posições 11, 25 e 40
+    dos dados = linhas físicas 12, 26 e 41 do arquivo, contando o cabeçalho)."""
     linhas: list[tuple[str, str, str]] = []
     for i in range(1, 51):
         if i == 11:
@@ -218,6 +219,35 @@ def _csv_pedidos(sep: str = ",", linhas: list[tuple[str, str, str]] | None = Non
 
 DOC_MARIA = "123.456.789-00"
 DOC_JOAO = "987.654.321-00"
+
+
+# --- Achado 5 (T-R03a): número de linha físico do arquivo ---------------------
+
+
+@pytest.mark.asyncio
+async def test_relatorio_aponta_linha_fisica_do_arquivo(cliente_http, headers, db, produto):
+    """T-R03a: os números de linha do relatório batem com as linhas FÍSICAS do
+    arquivo — o cabeçalho e as linhas em branco contam no índice, para o
+    usuário achar a linha problemática abrindo o arquivo."""
+    conteudo = (
+        "sku,quantidade,observacao\n"  # linha 1: cabeçalho
+        "SKU-A,1,\n"  # linha 2: válida
+        "\n"  # linha 3: em branco (não é dado, mas conta no índice)
+        "SKU-FANTASMA,2,x\n"  # linha 4: inválida
+    ).encode("utf-8")
+
+    resp = await cliente_http.post(
+        "/lote/entradas/preview",
+        headers=headers("estoquista"),
+        files={"arquivo": ("lote.csv", conteudo, "text/csv")},
+    )
+    assert resp.status_code == 200, resp.text
+    rel = resp.json()
+    assert rel["processadas"] == 2
+    erros = {e["linha"]: e["motivo"] for e in rel["erros"]}
+    # sem a correção, o erro apareceria como "linha 2" (índice pós-cabeçalho)
+    assert list(erros) == [4]
+    assert "SKU-FANTASMA" in erros[4]
 
 
 @pytest.mark.asyncio
