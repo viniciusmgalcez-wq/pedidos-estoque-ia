@@ -554,6 +554,32 @@ async def test_chat_desconhecido_vinculo_inativo_tambem_recusa(db, usuarios, env
     assert evento is not None
 
 
+# --- Achado 2 (T-R02): usuário desativado não usa o chat ---------------------
+
+
+@pytest.mark.asyncio
+async def test_usuario_desativado_com_vinculo_ativo_recusa(db, usuarios, enviar_mock):
+    """T-R02: admin DESATIVADO com vínculo ativo não consulta nada pelo chat —
+    recebe a mesma recusa orientativa de chat desconhecido (constitution nº 2)."""
+    db.add(VinculoTelegram(usuario_id=usuarios["admin"].id, chat_id="7777"))
+    await db.commit()
+    usuarios["admin"].ativo = False
+    await db.commit()
+
+    await copiloto.handler(polling_mod.parse_mensagem("/estoque SKU-A"), "7777", db)
+
+    assert len(enviar_mock) == 1
+    resposta = enviar_mock[0]["texto"]
+    # recusa orientativa: aponta para um admin, sem executar a consulta
+    assert "admin" in resposta.lower()
+    assert "SKU-A" not in resposta and "Teclado" not in resposta
+    # tratado como chat desconhecido (nenhum comando executado)
+    evento = await db.scalar(
+        select(AuditoriaEvento).where(AuditoriaEvento.acao == "copiloto.chat_desconhecido")
+    )
+    assert evento is not None
+
+
 # --- RF-06: comandos determinísticos (sem LLM) -------------------------------
 
 
@@ -1593,6 +1619,31 @@ async def test_confirmar_reposicao_vendedor_recusa_com_explicacao(
     assert pedido is None
     # sugestão NÃO é consumida por quem não pode confirmar
     assert copiloto.obter_sugestoes_cache(CHAT_VINCULADO) is not None
+
+
+@pytest.mark.asyncio
+async def test_confirmar_reposicao_usuario_desativado_recusa(
+    db, usuarios, enviar_mock, chat_estoquista
+):
+    """Regressão T-R02: estoquista desativado com vínculo ativo não confirma
+    reposição — o caminho da confirmação passa pelo mesmo vínculo válido."""
+    matriz = await _matriz(db)
+    await _preparar_sugestao(db, matriz)
+    usuarios["estoquista"].ativo = False
+    await db.commit()
+
+    await copiloto.handler(polling_mod.parse_mensagem("/reposicao"), CHAT_ESTOQUISTA, db)
+    qtd_antes = len(enviar_mock)
+    await copiloto.handler(
+        polling_mod.parse_mensagem("confirmar reposição 1"), CHAT_ESTOQUISTA, db
+    )
+
+    resposta = enviar_mock[qtd_antes]["texto"]
+    assert "admin" in resposta.lower()  # recusa orientativa, sem dados do sistema
+    assert "#" not in resposta  # nenhum pedido criado
+
+    pedido = await db.scalar(select(Pedido).where(Pedido.origem == "copiloto_telegram"))
+    assert pedido is None
 
 
 @pytest.mark.asyncio

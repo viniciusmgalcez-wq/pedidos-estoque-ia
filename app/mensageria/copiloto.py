@@ -136,10 +136,19 @@ def _status_alerta(estoque: int, minimo: int) -> str:
 
 
 async def _vinculo_ativo(db: AsyncSession, chat_id: str) -> VinculoTelegram | None:
+    """Vínculo ativo do chat cujo usuário TAMBÉM está ativo (T-R02).
+
+    Mesmo padrão de telegram.destinatarios_por_perfil e resumo.enviar_resumos:
+    vínculo e usuário ativos, senão um usuário desativado continuaria
+    operando o chat (constitution nº 2 — autorização no backend).
+    """
     return await db.scalar(
-        select(VinculoTelegram).where(
+        select(VinculoTelegram)
+        .join(Usuario, Usuario.id == VinculoTelegram.usuario_id)
+        .where(
             VinculoTelegram.chat_id == chat_id.strip(),
             VinculoTelegram.ativo.is_(True),
+            Usuario.ativo.is_(True),
         )
     )
 
