@@ -342,6 +342,11 @@ MSG_SEM_FILIAL = (
     "Peça a um administrador para definir a sua filial e tente novamente."
 )
 
+MSG_FILIAL_INATIVA = (
+    "🏬 A filial do seu usuário está inativa no sistema.\n"
+    "Peça a um administrador para reativá-la antes de confirmar reposições."
+)
+
 
 def _expressao_confirmacao(texto: str) -> tuple[int, bool] | None:
     """Reconhece "confirmar reposição <n>" (longa) ou "confirmar <n>" (curta).
@@ -394,6 +399,12 @@ async def _confirmar_reposicao(
 
     if usuario.filial_id is None:
         return MSG_SEM_FILIAL
+
+    # T-R03c: mesma regra do router de pedidos (409 para filial inativa) —
+    # constitution nº 3: o chat segue as validações do fluxo das telas.
+    filial = await db.get(Filial, usuario.filial_id)
+    if filial is None or not filial.ativa:
+        return MSG_FILIAL_INATIVA
 
     produto = await db.get(Produto, sugestao["produto_id"])
     if produto is None or not produto.ativo:

@@ -1683,6 +1683,30 @@ async def test_confirmar_reposicao_usuario_desativado_recusa(
 
 
 @pytest.mark.asyncio
+async def test_confirmar_reposicao_filial_inativa_recusa(db, usuarios, enviar_mock, chat_estoquista):
+    """Achado 7 (T-R03c): confirmação não cria pedido para filial inativa —
+    mesma regra do router de pedidos (409 em pedidos.py), com mensagem amigável."""
+    matriz = await _matriz(db)
+    await _preparar_sugestao(db, matriz)
+    filial = await db.get(Filial, usuarios["estoquista"].filial_id)
+    filial.ativa = False
+    await db.commit()
+
+    await copiloto.handler(polling_mod.parse_mensagem("/reposicao"), CHAT_ESTOQUISTA, db)
+    qtd_antes = len(enviar_mock)
+    await copiloto.handler(
+        polling_mod.parse_mensagem("confirmar reposição 1"), CHAT_ESTOQUISTA, db
+    )
+
+    resposta = enviar_mock[qtd_antes]["texto"]
+    assert "filial" in resposta.lower() and "inativa" in resposta.lower()
+    assert "#" not in resposta  # nenhum pedido criado
+
+    pedido = await db.scalar(select(Pedido).where(Pedido.origem == "copiloto_telegram"))
+    assert pedido is None
+
+
+@pytest.mark.asyncio
 async def test_confirmar_reposicao_sem_cache_recusa_pedindo_reposicao(
     db, enviar_mock, chat_estoquista
 ):
