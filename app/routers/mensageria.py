@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -6,8 +6,9 @@ from app import auditoria
 from app.auth import exige_perfil
 from app.config import get_settings
 from app.database import get_db
-from app.mensageria import telegram
-from app.models import ConfiguracaoEmpresa, Perfil, Usuario
+from app.filiais_svc import garantir_matriz
+from app.mensageria import reposicao, telegram
+from app.models import ConfiguracaoEmpresa, Filial, Perfil, Usuario
 from app.security import cliente_ip
 
 router = APIRouter(prefix="/mensageria", tags=["mensageria"])
@@ -98,3 +99,73 @@ async def teste_telegram(
         usuario_id=admin.id,
     )
     return TelegramTesteSaida(ok=True, detalhe="Mensagem de teste enviada ao Telegram")
+
+
+# --- T-R04 (Achado 4, RF-07 emendado): sugestões de reposição (SOMENTE LEITURA) ---
+
+
+class SugestaoReposicao(BaseModel):
+    """Uma sugestão de reposição da filial (cálculo de reposicao.py)."""
+
+    produto_id: int
+    produto: str
+    sku: str
+    filial_id: int
+    filial: str
+    estoque_atual: int
+    minimo: int
+    consumo_medio: float
+    cobertura_dias: float | None
+    sugerido: int
+    urgencia: str
+
+
+class SugestoesReposicao(BaseModel):
+    filial_id: int
+    filial: str
+    sugestoes: list[SugestaoReposicao]
+
+
+async def _filial_do_usuario(
+    db: AsyncSession,
+    filial_id: int | None,
+    x_filial_id: int | None,
+    usuario: Usuario,
+) -> Filial:
+    """Mesma resolução de contexto de filial dos outros routers
+    (produtos.py/lote.py): parâmetro → header → filial do usuário → matriz."""
+    matriz = await garantir_matriz(db)
+    escolhida = filial_id or x_filial_id or usuario.filial_id or matriz.id
+    filial = await db.get(Filial, escolhida)
+    if filial is None or not filial.ativa:
+        raise HTTPException(status_code=404, detail="Filial não encontrada ou inativa")
+    return filial
+
+
+@router.get("/reposicao/sugestoes", response_model=SugestoesReposicao)
+async def sugestoes_reposicao(
+    filial_id: int | None = Query(default=None),
+    x_filial_id: int | None = Header(default=None, alias="X-Filial-Id"),
+    usuario: Usuario = Depends(exige_perfil(Perfil.admin, Perfil.estoquista)),
+    db: AsyncSession = Depends(get_db),
+) -> SugestoesReposicao:
+    """Lista as sugestões de reposição da filial (RF-07 emendado).
+
+    Somente leitura: reaproveita `reposicao.sugerir_reposicao` (cálculo por
+    regras, sem LLM). Escopo por filial seguindo o padrão dos routers;
+    permissão admin/estoquista (constitution nº 2).
+    """
+    filial = await _filial_do_usuario(db, filial_id, x_filial_id, usuario)
+    brutas = await reposicao.sugerir_reposicao(db, filial.id)
+    return SugestoesReposicao(
+        filial_id=filial.id,
+        filial=filial.nome,
+        sugestoes=[
+            SugestaoReposicao(
+                filial_id=filial.id,
+                filial=filial.nome,
+                **bruta,
+            )
+            for bruta in brutas
+        ],
+    )

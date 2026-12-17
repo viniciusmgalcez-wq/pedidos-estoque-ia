@@ -1794,3 +1794,97 @@ async def test_confirmar_sugestao_sem_quantidade_recusa(db, usuarios, enviar_moc
     assert "quantidade" in resposta.lower() or "sugest" in resposta.lower()
     pedido = await db.scalar(select(Pedido).where(Pedido.origem == "copiloto_telegram"))
     assert pedido is None
+
+
+# ---------------------------------------------------------------------------
+# T-R04 — Endpoint de sugestões de reposição (Achado 4, RF-07 emendado)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_endpoint_sugestoes_200_com_dados_coerentes(cliente_http, headers, db, usuarios):
+    """T-R04: admin/estoquista recebe 200 com produto, filial, estoque, consumo
+    médio, sugestão e urgência coerentes com os dados (RF-07 emendado)."""
+    matriz = await _matriz(db)
+    est = usuarios["estoquista"]
+    est.filial_id = matriz.id
+    await db.commit()
+
+    await _produto_com_estoque(db, matriz, "REP-01", "Cabo HDMI", estoque=4, minimo=10, saidas=60)
+    await db.commit()
+    copiloto._CACHE_REPOSICAO.clear()
+
+    resp = await cliente_http.get(
+        "/mensageria/reposicao/sugestoes", headers=headers("estoquista")
+    )
+    assert resp.status_code == 200, resp.text
+    dados = resp.json()
+    assert dados["filial_id"] == matriz.id
+    assert dados["filial"] == matriz.nome
+
+    assert len(dados["sugestoes"]) == 1
+    item = dados["sugestoes"][0]
+    assert item["produto_id"] > 0
+    assert item["produto"] == "Cabo HDMI"
+    assert item["sku"] == "REP-01"
+    assert item["filial_id"] == matriz.id
+    assert item["estoque_atual"] == 4
+    assert item["minimo"] == 10
+    assert item["consumo_medio"] == pytest.approx(1.0)  # 60 saídas / 60 dias
+    assert item["sugerido"] == 10  # ceil(1,0 × 14 − 4)
+    assert item["urgencia"] == "critico"  # cobertura de 4 dias < 7
+
+
+@pytest.mark.asyncio
+async def test_endpoint_sugestoes_escopo_filial(cliente_http, headers, db, usuarios, segunda_filial):
+    """T-R04: o endpoint vê a filial do usuário (padrão dos routers) — estoque
+    em falta em OUTRA filial não vira sugestão aqui."""
+    matriz = await _matriz(db)
+    est = usuarios["estoquista"]
+    est.filial_id = matriz.id
+    await db.commit()
+
+    await _produto_com_estoque(db, matriz, "REP-02", "Teclado numérico", estoque=0, minimo=5)
+    await _produto_com_estoque(db, segunda_filial, "REP-03", "Monitor 24\"", estoque=0, minimo=5)
+    await db.commit()
+    copiloto._CACHE_REPOSICAO.clear()
+
+    resp = await cliente_http.get(
+        "/mensageria/reposicao/sugestoes", headers=headers("estoquista")
+    )
+    assert resp.status_code == 200
+    dados = resp.json()
+    assert dados["filial_id"] == matriz.id
+    skus = [s["sku"] for s in dados["sugestoes"]]
+    assert "REP-02" in skus
+    assert "REP-03" not in skus  # outra filial: fora do escopo
+
+    # admin também acessa (mesma filial dele)
+    admin = usuarios["admin"]
+    admin.filial_id = matriz.id
+    await db.commit()
+    resp_admin = await cliente_http.get(
+        "/mensageria/reposicao/sugestoes", headers=headers("admin")
+    )
+    assert resp_admin.status_code == 200
+    assert any(s["sku"] == "REP-02" for s in resp_admin.json()["sugestoes"])
+
+
+@pytest.mark.asyncio
+async def test_endpoint_sugestoes_vendedor_403(cliente_http, headers, db, usuarios):
+    """T-R04: vendedor não tem permissão → 403 (somente admin/estoquista)."""
+    matriz = await _matriz(db)
+    await _produto_com_estoque(db, matriz, "REP-04", "Mouse", estoque=0, minimo=5)
+    await db.commit()
+
+    resp = await cliente_http.get(
+        "/mensageria/reposicao/sugestoes", headers=headers("vendedor")
+    )
+    assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_endpoint_sugestoes_sem_autenticacao_401(cliente_http, db):
+    """T-R04: sem token → 401."""
+    resp = await cliente_http.get("/mensageria/reposicao/sugestoes")
+    assert resp.status_code == 401
