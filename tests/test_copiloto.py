@@ -899,8 +899,8 @@ def resumo_enviar_mock(monkeypatch):
 
 @pytest.fixture
 def relogio_fixe(monkeypatch):
-    """Fixa agora_utc() em 2026-12-14 10:00 UTC para testes determinísticos."""
-    fixo = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
+    """Fixa agora_utc() em 2026-12-14 12:00 UTC (= 09:00 BRT, T-R06/D4)."""
+    fixo = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
     monkeypatch.setattr(resumo, "agora_utc", lambda: fixo)
     return fixo
 
@@ -926,12 +926,12 @@ async def test_enviar_resumos_envia_uma_vez_por_dia(db, usuarios, resumo_enviar_
     futuro = await db.scalar(select(VinculoTelegram).where(VinculoTelegram.chat_id == "222"))
     assert futuro.ultimo_resumo_enviado is None
 
-    # mudando o relógio para o dia seguinte, o estoquista ainda não (23:59 > 10:00)…
+    # mudando o relógio para o dia seguinte, o estoquista ainda não (23:59 > 09:00 BRT)…
     n3 = await resumo.enviar_resumos(db)
     assert n3 == 0
-    # …e o vendedor só reenvia no dia seguinte
+    # …e o vendedor só reenvia no dia seguinte (12:00 UTC = 09:00 BRT de 15/12)
     monkeypatch.setattr(
-        resumo, "agora_utc", lambda: datetime(2026, 12, 15, 9, 0, tzinfo=timezone.utc)
+        resumo, "agora_utc", lambda: datetime(2026, 12, 15, 12, 0, tzinfo=timezone.utc)
     )
     n4 = await resumo.enviar_resumos(db)
     assert n4 == 1
@@ -1949,3 +1949,66 @@ async def test_carregar_offset_sem_config_nao_quebra(db, engine):
 
     poller = polling.TelegramPoller(fabrica_db=async_sessionmaker(engine))
     assert await poller.carregar_offset() == 0
+
+
+# ---------------------------------------------------------------------------
+# T-R06 — Fuso do resumo diário: America/Sao_Paulo (decisão D4)
+# ---------------------------------------------------------------------------
+
+
+def test_fuso_resumo_default_e_sao_paulo():
+    """T-R06: FUSO_RESUMO padrão é America/Sao_Paulo (override via env)."""
+    assert resumo.FUSO_RESUMO.key == "America/Sao_Paulo"
+
+
+@pytest.mark.asyncio
+async def test_resumo_horario_local_dispara_08h_brt_nao_08h_utc(db, usuarios, resumo_enviar_mock, monkeypatch):
+    """T-R06 (D4): horario_resumo "08:00" dispara quando o relógio UTC está às
+    11:00 (08:00 BRT, fora do horário de verão) e NÃO às 08:00 UTC (05:00 BRT)."""
+    db.add(VinculoTelegram(usuario_id=usuarios["vendedor"].id, chat_id="555", horario_resumo="08:00"))
+    await db.commit()
+
+    # 08:00 UTC = 05:00 BRT → horário ainda não venceu
+    monkeypatch.setattr(
+        resumo, "agora_utc", lambda: datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc)
+    )
+    assert await resumo.enviar_resumos(db) == 0
+    assert resumo_enviar_mock == []
+
+    # 11:00 UTC = 08:00 BRT → venceu: envia
+    monkeypatch.setattr(
+        resumo, "agora_utc", lambda: datetime(2026, 12, 14, 11, 0, tzinfo=timezone.utc)
+    )
+    assert await resumo.enviar_resumos(db) == 1
+    assert len(resumo_enviar_mock) == 1
+
+    vinculo = await db.scalar(select(VinculoTelegram).where(VinculoTelegram.chat_id == "555"))
+    assert vinculo.ultimo_resumo_enviado == date(2026, 12, 14)  # data LOCAL (14/12 no Brasil)
+
+
+@pytest.mark.asyncio
+async def test_resumo_uma_vez_por_dia_local_nao_utc(db, usuarios, resumo_enviar_mock, monkeypatch):
+    """T-R06: "uma vez por dia" passa a ser por dia LOCAL — virar o dia UTC
+    (00:30 UTC = 21:30 BRT do mesmo dia) NÃO reenvia; o novo dia local sim."""
+    db.add(VinculoTelegram(usuario_id=usuarios["vendedor"].id, chat_id="556", horario_resumo="08:00"))
+    await db.commit()
+
+    # 11:00 UTC = 08:00 BRT de 14/12 → envia
+    monkeypatch.setattr(
+        resumo, "agora_utc", lambda: datetime(2026, 12, 14, 11, 0, tzinfo=timezone.utc)
+    )
+    assert await resumo.enviar_resumos(db) == 1
+
+    # 00:30 UTC de 15/12 = 21:30 BRT de 14/12 → MESMO dia local: não reenvia
+    monkeypatch.setattr(
+        resumo, "agora_utc", lambda: datetime(2026, 12, 15, 0, 30, tzinfo=timezone.utc)
+    )
+    assert await resumo.enviar_resumos(db) == 0
+    assert len(resumo_enviar_mock) == 1
+
+    # 11:00 UTC de 15/12 = 08:00 BRT de 15/12 → novo dia local: reenvia
+    monkeypatch.setattr(
+        resumo, "agora_utc", lambda: datetime(2026, 12, 15, 11, 0, tzinfo=timezone.utc)
+    )
+    assert await resumo.enviar_resumos(db) == 1
+    assert len(resumo_enviar_mock) == 2

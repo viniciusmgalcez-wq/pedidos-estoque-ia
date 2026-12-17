@@ -5,15 +5,17 @@ determinística e a formatação é template puro.
 
 Conteúdo por perfil/filial do usuário:
 - estoquista/admin → alertas ativos da filial (estoques_filial com
-  estoque_atual <= estoque_minimo) + movimentações do dia (UTC);
+  estoque_atual <= estoque_minimo) + movimentações do dia;
 - vendedor → pedidos do dia (criados/confirmados) + rascunhos próprios;
 - admin recebe também contadores gerais da filial.
 
-Envio: enviar_resumos(db) compara horario_resumo (HH:MM, UTC) de cada
-vínculo ativo com a hora atual e envia NO MÁXIMO UMA vez por dia UTC
-(controle: vinculos_telegram.ultimo_resumo_enviado, migration
-c9d1e7f8a9b0). Falha de envio NÃO marca o dia — o próximo ciclo tenta
-de novo (constitution nº 7: degradar, não quebrar).
+Envio: enviar_resumos(db) compara horario_resumo (HH:MM) de cada vínculo
+ativo com a hora atual no FUSO DO RESUMO (FUSO_RESUMO, padrão
+America/Sao_Paulo — decisão D4: horário configurado pelo usuário é horário
+local de operação) e envia NO MÁXIMO UMA vez por dia LOCAL (controle:
+vinculos_telegram.ultimo_resumo_enviado guarda a DATA LOCAL do último
+envio, migration c9d1e7f8a9b0). Falha de envio NÃO marca o dia — o
+próximo ciclo tenta de novo (constitution nº 7: degradar, não quebrar).
 
 Agendador: task asyncio "roda a cada minuto" chamando enviar_resumos,
 iniciada no lifespan (app/main.py). Kill switch REUTILIZADO:
@@ -26,7 +28,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -52,6 +56,11 @@ log = logging.getLogger("mensageria.resumo")
 
 INTERVALO_AGENDADOR_S = 60  # roda a cada minuto
 
+# T-R06 (decisão D4): fuso do resumo diário — horário configurado pelo usuário
+# é horário LOCAL de operação. Definido UMA vez no módulo; override via env
+# FUSO_RESUMO (nome válido para zoneinfo, ex.: "UTC").
+FUSO_RESUMO = ZoneInfo(os.environ.get("FUSO_RESUMO", "America/Sao_Paulo"))
+
 _task: asyncio.Task | None = None
 
 
@@ -63,8 +72,14 @@ def agora_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _hoje_utc() -> date:
-    return agora_utc().date()
+def agora_local() -> datetime:
+    """Agora no fuso do resumo (FUSO_RESUMO) — T-R06 (decisão D4)."""
+    return agora_utc().astimezone(FUSO_RESUMO)
+
+
+def _hoje_local() -> date:
+    """Hoje no fuso do resumo — data gravada em ultimo_resumo_enviado."""
+    return agora_local().date()
 
 
 def _inicio_dia_utc() -> datetime:
@@ -72,7 +87,8 @@ def _inicio_dia_utc() -> datetime:
 
 
 def _agora_hhmm() -> str:
-    return agora_utc().strftime("%H:%M")
+    """Hora atual HH:MM no fuso do resumo (comparada com horario_resumo)."""
+    return agora_local().strftime("%H:%M")
 
 
 def _dinheiro(centavos: int) -> str:
@@ -259,13 +275,15 @@ async def gerar_resumo(db: AsyncSession, usuario: Usuario) -> str:
 
 
 async def enviar_resumos(db: AsyncSession) -> int:
-    """Envia o resumo de cada vínculo ativo cujo horário venceu, UMA vez por dia UTC.
+    """Envia o resumo de cada vínculo ativo cujo horário venceu, UMA vez por dia LOCAL.
 
-    Retorna quantos resumos foram efetivamente enviados. Falha de envio não
-    marca o dia (retry no próximo ciclo); sucesso marca
-    vinculos_telegram.ultimo_resumo_enviado = hoje (UTC).
+    O horario_resumo (HH:MM) é interpretado no FUSO_RESUMO (padrão
+    America/Sao_Paulo — decisão D4) e o controle diário usa a data LOCAL:
+    ultimo_resumo_enviado = hoje no fuso do resumo. Retorna quantos resumos
+    foram efetivamente enviados. Falha de envio não marca o dia (retry no
+    próximo ciclo); sucesso marca vinculos_telegram.ultimo_resumo_enviado.
     """
-    hoje = _hoje_utc()
+    hoje = _hoje_local()
     agora = _agora_hhmm()
 
     stmt = (
