@@ -204,6 +204,9 @@ class ConfiguracaoEmpresa(Base):
     exigir_confirmacao_cancelamento: Mapped[bool] = mapped_column(Boolean, default=True)
     telegram_alertas_estoque: Mapped[bool] = mapped_column(Boolean, default=True)
     telegram_alertas_pedidos: Mapped[bool] = mapped_column(Boolean, default=False)
+    # T-R05 (Achado 8): último update_id confirmado pelo polling do Telegram —
+    # no restart o polling retoma deste offset (idempotência além do cache em memória).
+    telegram_ultimo_update_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

@@ -1888,3 +1888,64 @@ async def test_endpoint_sugestoes_sem_autenticacao_401(cliente_http, db):
     """T-R04: sem token → 401."""
     resp = await cliente_http.get("/mensageria/reposicao/sugestoes")
     assert resp.status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# T-R05 — Idempotência persistida do polling (Achado 8)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_restart_nao_reprocessa_update_ja_confirmado(db, engine, usuarios):
+    """T-R05: o update_id confirmado é persistido no banco; um "restart"
+    (poller novo) carrega o offset salvo e NÃO reprocessa o mesmo update."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.models import ConfiguracaoEmpresa
+
+    recebidas: list[str] = []
+
+    async def handler(mensagem, chat_id, sessao):
+        recebidas.append(mensagem["texto"])
+
+    update = {"update_id": 77, "message": {"message_id": 1, "text": "/estoque MOT-0450", "chat": {"id": 42}}}
+    fabrica = async_sessionmaker(engine)
+
+    # "primeira vida": processa e confirma (offset vai para o banco)
+    poller1 = polling.TelegramPoller(handler=handler, fabrica_db=fabrica)
+    await poller1.processar_updates([update])
+    assert recebidas == ["/estoque MOT-0450"]
+
+    cfg = await db.get(ConfiguracaoEmpresa, 1)
+    assert cfg is not None
+    assert cfg.telegram_ultimo_update_id == 77
+
+    # "restart": poller novo (cache em memória vazio) carrega o offset do banco
+    poller2 = polling.TelegramPoller(handler=handler, fabrica_db=fabrica)
+    assert await poller2.carregar_offset() == 78  # último confirmado + 1
+
+    await poller2.processar_updates([update])  # mesmo update_id de antes
+    assert recebidas == ["/estoque MOT-0450"]  # não reprocessou
+
+    # update mais antigo que o offset salvo também é ignorado
+    antigo = {"update_id": 76, "message": {"message_id": 2, "text": "/ajuda", "chat": {"id": 42}}}
+    await poller2.processar_updates([antigo])
+    assert recebidas == ["/estoque MOT-0450"]
+
+    # update NOVO continua sendo processado e avança o offset persistido
+    novo = {"update_id": 90, "message": {"message_id": 3, "text": "/pedidos 1", "chat": {"id": 42}}}
+    await poller2.processar_updates([novo])
+    assert recebidas == ["/estoque MOT-0450", "/pedidos 1"]
+    db.expire_all()
+    cfg = await db.get(ConfiguracaoEmpresa, 1)
+    assert cfg.telegram_ultimo_update_id == 90
+
+
+@pytest.mark.asyncio
+async def test_carregar_offset_sem_config_nao_quebra(db, engine):
+    """T-R05: sem linha de configuração (banco zerado), carregar_offset devolve
+    0 e o polling começa do início — degrada, não quebra (constitution nº 7)."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    poller = polling.TelegramPoller(fabrica_db=async_sessionmaker(engine))
+    assert await poller.carregar_offset() == 0

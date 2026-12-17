@@ -6,7 +6,8 @@ Task asyncio iniciada no lifespan (app/main.py). Regras:
 - Nunca bloqueia o event loop (httpx.AsyncClient);
 - Kill switch: TELEGRAM_POLLING_DISABLED=1 impede a task de rodar;
 - Idempotência: o mesmo update_id nunca é processado 2x (offset + registro
-  em memória dos últimos processados);
+  em memória dos últimos processados + T-R05: offset PERSISTIDO no banco —
+  no restart, updates <= último update_id confirmado são ignorados);
 - Mensagens delegadas a um handler registrável (implementado na T-07);
   o padrão é um no-op com log.
 """
@@ -25,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.database import SessionLocal
 from app.mensageria.telegram import TELEGRAM_API, mascarar_chat
+from app.models import ConfiguracaoEmpresa
 
 log = logging.getLogger("mensageria.polling")
 
@@ -116,11 +118,16 @@ async def buscar_updates(
 
 
 class TelegramPoller:
-    """Loop de long polling com idempotência em memória.
+    """Loop de long polling com idempotência em memória + persistida.
 
     O offset avança para último update_id + 1 e os últimos update_ids
     processados ficam registrados em um deque/set limitados — o mesmo
     update nunca é entregue ao handler duas vezes.
+
+    T-R05 (Achado 8): o último update_id confirmado também é PERSISTIDO no
+    banco (`configuracoes_empresa.telegram_ultimo_update_id`); na
+    inicialização o offset é carregado de lá, então um restart não
+    reprocessa updates antigos. O cache em memória segue como camada rápida.
     """
 
     def __init__(
@@ -152,21 +159,70 @@ class TelegramPoller:
         if ids:
             self._offset = max(self._offset, max(ids) + 1)
 
+    # -- persistência do offset (T-R05) ---------------------------------------
+
+    async def carregar_offset(self) -> int:
+        """Carrega do banco o último update_id confirmado (Achado 8).
+
+        Chamado na inicialização do poller: updates <= offset salvo são
+        ignorados. Falha degrada (segue com o offset em memória) —
+        constitution nº 7. Retorna o offset corrente.
+        """
+        try:
+            async with self._fabrica_db() as db:
+                cfg = await db.get(ConfiguracaoEmpresa, 1)
+                salvo = cfg.telegram_ultimo_update_id if cfg else None
+        except Exception:  # noqa: BLE001 — degrada, não quebra
+            log.exception("não foi possível carregar o offset persistido do polling")
+            return self._offset
+        if salvo is not None:
+            self._offset = max(self._offset, salvo + 1)
+        return self._offset
+
+    async def _salvar_offset(self, ultimo_confirmado: int) -> None:
+        """Persiste o último update_id confirmado (idempotente, só avança)."""
+        try:
+            async with self._fabrica_db() as db:
+                cfg = await db.get(ConfiguracaoEmpresa, 1)
+                if cfg is None:
+                    cfg = ConfiguracaoEmpresa(id=1)
+                    db.add(cfg)
+                if (cfg.telegram_ultimo_update_id or 0) < ultimo_confirmado:
+                    cfg.telegram_ultimo_update_id = ultimo_confirmado
+                    await db.commit()
+        except Exception:  # noqa: BLE001 — degrada: cache em memória segue valendo
+            log.exception("não foi possível persistir o offset do polling")
+
     # -- processamento -------------------------------------------------------
 
     async def processar_updates(self, updates: list[dict]) -> None:
-        """Processa cada update no máximo uma vez (idempotente)."""
+        """Processa cada update no máximo uma vez (idempotente).
+
+        T-R05: updates <= offset persistido (confirmados antes de um restart)
+        são ignorados; após o lote, o maior update_id processado é salvo no
+        banco como último confirmado.
+        """
+        # T-R05: offset confirmado ANTES deste lote — updates com update_id
+        # menor que ele já foram processados (inclusive antes de um restart).
+        # O _avancar_offset abaixo só vale para o próximo getUpdates.
+        offset_confirmado = self._offset
         self._avancar_offset(updates)
         mensagens: list[tuple[dict, str]] = []
+        confirmados: list[int] = []
         for update in updates:
             update_id = update.get("update_id")
             if not isinstance(update_id, int) or self.ja_processado(update_id):
                 continue
+            if update_id < offset_confirmado:
+                continue  # confirmado antes do restart (offset persistido)
             extraida = extrair_mensagem(update)
             if extraida is not None:
                 mensagens.append(extraida)
             self._registrar_processado(update_id)
+            confirmados.append(update_id)
         if not mensagens:
+            if confirmados:
+                await self._salvar_offset(max(confirmados))
             return
 
         handler = self._handler or _handler or handler_padrao
@@ -180,6 +236,8 @@ class TelegramPoller:
                     # deixa a sessão inválida (PendingRollbackError) para as
                     # mensagens seguintes — desfaz o estado sujo antes de seguir.
                     await db.rollback()
+        if confirmados:
+            await self._salvar_offset(max(confirmados))
 
     # -- loop principal --------------------------------------------------------
 
@@ -194,6 +252,8 @@ class TelegramPoller:
             return
 
         tentativas = 0
+        # T-R05: retoma do último update_id confirmado no banco (restart seguro)
+        await self.carregar_offset()
         async with httpx.AsyncClient() as client:
             while True:
                 try:
